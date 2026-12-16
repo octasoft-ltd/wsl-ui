@@ -81,7 +81,7 @@
     "sharp": "^0.35.5",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4",
+    "vite": "^8.4.4",
     "vitest": "^5.0.3",
     "wdio-video-reporter": "^6.2.0",
     "webdriverio": "^10.0.2"
