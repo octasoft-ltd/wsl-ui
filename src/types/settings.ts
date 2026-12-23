@@ -140,6 +140,8 @@ export interface AppSettings {
   reviewPromptLaunchCount: number;
   /** Whether user has completed at least one distro installation */
   hasCompletedFirstInstall: boolean;
+  /** Distributions the user marked "Keep running" on the dashboard */
+  keepAliveDistros: string[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -163,6 +165,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reviewPromptState: "pending",
   reviewPromptLaunchCount: 0,
   hasCompletedFirstInstall: false,
+  keepAliveDistros: [],
 };
 
 // WSL2 Global Configuration (.wslconfig)

@@ -17,6 +17,8 @@ interface SettingsStore {
   loadSettings: () => Promise<void>;
   saveSettings: (settings: AppSettings) => Promise<void>;
   updateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => Promise<void>;
+  /** Toggle "Keep running" for a distribution and persist the choice */
+  setKeepAliveDistro: (name: string, enabled: boolean) => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
@@ -100,6 +102,21 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const currentSettings = get().settings;
     const newSettings = { ...currentSettings, [key]: value };
     await get().saveSettings(newSettings);
+  },
+
+  setKeepAliveDistro: async (name: string, enabled: boolean) => {
+    debug(`[SettingsStore] Setting keep-alive for ${name}: ${enabled}`);
+    try {
+      const keepAliveDistros = await invoke<string[]>("set_keep_alive_distro", { name, enabled });
+      set((state) => ({
+        settings: { ...state.settings, keepAliveDistros },
+      }));
+    } catch (error) {
+      logger.error(`Failed to set keep-alive for ${name}:`, "SettingsStore", error);
+      set({
+        error: error instanceof Error ? error.message : "Failed to update keep-alive",
+      });
+    }
   },
 }));
 

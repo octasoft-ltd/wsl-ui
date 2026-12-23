@@ -31,6 +31,7 @@ use commands::{
     open_terminal, open_system_terminal, run_action_in_terminal, quick_install_distribution, quit_app, refresh_tray_menu, rename_distribution, resize_distribution, compact_distribution,
     reset_distro_catalog, reset_download_distros, reset_container_images, reset_ms_store_distros, reset_mock_state_cmd, set_mock_error_cmd, clear_mock_errors_cmd, set_stubborn_shutdown_cmd, was_force_shutdown_used_cmd, set_mock_download_cmd, reset_mock_download_cmd, set_mock_update_result_cmd, get_installed_terminals, restart_distribution, save_settings,
     save_wsl_conf, save_wsl_config, set_default_distribution, set_distro_default_user, set_distro_version, set_sparse, shutdown_all, force_kill_wsl, start_distribution,
+    set_keep_alive_distro,
     stop_distribution, force_stop_distribution, update_container_image, update_custom_action, update_download_distro,
     update_ms_store_distro, update_wsl, validate_install_path,
     // Disk Mount commands
@@ -310,6 +311,19 @@ fn main() {
                 log::info!("Debug logging enabled from settings");
             }
 
+            // Start distros the user marked "Keep running"; start_distribution
+            // holds a keep-alive session for each of them.
+            let keep_alive = app_settings.keep_alive_distros.clone();
+            if !keep_alive.is_empty() {
+                std::thread::spawn(move || {
+                    for name in keep_alive {
+                        if let Err(e) = WslService::start_distribution(&name, None) {
+                            log::warn!("Could not keep '{}' running: {}", name, e);
+                        }
+                    }
+                });
+            }
+
             // Create initial tray menu (skip WSL query to avoid blocking startup)
             let menu = build_tray_menu(app.handle(), true)?;
 
@@ -459,6 +473,7 @@ fn main() {
             quit_app,
             hide_window,
             start_distribution,
+            set_keep_alive_distro,
             stop_distribution,
             force_stop_distribution,
             delete_distribution,

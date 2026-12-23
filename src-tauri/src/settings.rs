@@ -160,6 +160,9 @@ pub struct AppSettings {
     /// Whether user has completed at least one distro installation
     #[serde(default)]
     pub has_completed_first_install: bool,
+    /// Distributions the user marked "Keep running" on the dashboard
+    #[serde(default)]
+    pub keep_alive_distros: Vec<String>,
 }
 
 /// WSL2 Global Configuration (.wslconfig)

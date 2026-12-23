@@ -11,7 +11,7 @@ use crate::validation::{
     validate_new_distro_name, validate_url, validate_wsl_version,
 };
 use crate::wsl::resources::parse_memory_string;
-use crate::wsl::{reset_mock_state, set_mock_error, clear_mock_errors, set_stubborn_shutdown, was_force_shutdown_used, MockErrorType, CompactResult, Distribution, DistroResourceUsage, VhdSizeInfo, WslResourceUsage, WslService, WslVersionInfo, WslPreflightStatus, MountedDisk, MountDiskOptions, PhysicalDisk, InstalledTerminal};
+use crate::wsl::{reset_mock_state, set_mock_error, clear_mock_errors, set_stubborn_shutdown, was_force_shutdown_used, MockErrorType, CompactResult, Distribution, DistroResourceUsage, DistroState, VhdSizeInfo, WslResourceUsage, WslService, WslVersionInfo, WslPreflightStatus, MountedDisk, MountDiskOptions, PhysicalDisk, InstalledTerminal};
 use crate::wsl::executor::{terminal_executor, wsl_executor};
 use crate::{build_tray_menu_with_distros, TrayState};
 use tauri::{AppHandle, Emitter, Manager};
@@ -134,6 +134,52 @@ pub async fn stop_distribution(name: String) -> Result<(), String> {
         WslService::stop_distribution(&name)
             .map_err(AppError::from)
             .map_err(String::from)
+    })
+    .await
+    .map_err(|e| AppError::Other(format!("Task failed: {}", e)))?
+}
+
+/// Toggle "Keep running" for a distribution and persist the choice.
+///
+/// Enabling starts the distribution if necessary and holds a hidden session;
+/// disabling releases the session. Returns the updated keep-alive list.
+#[tauri::command]
+pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<String>, String> {
+    validate_distro_name(&name).map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        let before = settings::get_settings();
+        let mut updated = before.clone();
+        updated.keep_alive_distros =
+            crate::keepalive::with_enabled(updated.keep_alive_distros, &name, enabled);
+        settings::save_settings(updated)?;
+
+        if enabled {
+            let result = (|| -> Result<(), String> {
+                let distros = WslService::list_distributions()
+                    .map_err(AppError::from)
+                    .map_err(String::from)?;
+                let distro = distros
+                    .into_iter()
+                    .find(|d| d.name.eq_ignore_ascii_case(&name))
+                    .ok_or_else(|| format!("Distribution '{}' not found", name))?;
+                if distro.state == DistroState::Running {
+                    crate::keepalive::keep_alive(&name, distro.id.as_deref())
+                } else {
+                    WslService::start_distribution(&name, distro.id.as_deref())
+                        .map_err(AppError::from)
+                        .map_err(String::from)
+                }
+            })();
+            if let Err(err) = result {
+                // Don't leave the distro marked when it could not be started.
+                settings::save_settings(before)?;
+                return Err(err);
+            }
+        } else {
+            crate::keepalive::release(&name);
+        }
+
+        Ok(settings::get_settings().keep_alive_distros)
     })
     .await
     .map_err(|e| AppError::Other(format!("Task failed: {}", e)))?

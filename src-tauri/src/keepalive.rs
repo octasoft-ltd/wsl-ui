@@ -1,12 +1,13 @@
-//! Hidden keep-alive sessions for distributions started from WSL UI.
+//! Hidden keep-alive sessions for distributions the user marked "Keep running".
 //!
 //! WSL stops a distribution a short time after its last session ends
 //! (`instanceIdleTimeout`, about 15 seconds by default). `start_distribution`
 //! only runs `echo started`, which exits immediately, so a distribution started
-//! from the app used to drop back to Stopped almost at once.
+//! from the app drops back to Stopped almost at once unless a session is held.
 //!
-//! Holding one hidden `wsl.exe` client inside the distribution keeps a session
-//! open until the user stops the distribution in WSL UI, or the app exits.
+//! For distributions listed in the `keepAliveDistros` setting, one hidden
+//! `wsl.exe` client is held open until the user clears the flag, stops the
+//! distribution in WSL UI, or the app exits.
 
 use std::collections::HashMap;
 use std::process::{Child, Stdio};
@@ -15,7 +16,7 @@ use std::time::Duration;
 
 use lazy_static::lazy_static;
 
-use crate::settings::get_executable_paths;
+use crate::settings::{get_executable_paths, get_settings};
 use crate::utils::{get_user_profile, is_mock_mode, wsl_command};
 use crate::wsl::executor::supports_distribution_id;
 
@@ -54,13 +55,31 @@ fn keep_alive_args(distro: &str, id: Option<&str>) -> Vec<String> {
     args
 }
 
+/// Whether the user marked `distro` as "Keep running".
+pub fn is_enabled(distro: &str) -> bool {
+    get_settings()
+        .keep_alive_distros
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(distro))
+}
+
+/// Add or remove `distro` from a keep-alive list, returning the new list.
+/// Names are compared case-insensitively so repeated toggles cannot duplicate.
+pub(crate) fn with_enabled(mut list: Vec<String>, distro: &str, enabled: bool) -> Vec<String> {
+    list.retain(|name| !name.eq_ignore_ascii_case(distro));
+    if enabled {
+        list.push(distro.to_string());
+    }
+    list
+}
+
 /// Keep a hidden session open inside `distro`.
 ///
 /// Best-effort: errors are returned for logging and never fail the start the
-/// caller already completed. Mock mode and configurations that disable idle
-/// timeouts are no-ops.
+/// caller already completed. No-ops unless the distro is marked "Keep running",
+/// in mock mode, or when `.wslconfig` already disables idle timeouts.
 pub fn keep_alive(distro: &str, id: Option<&str>) -> Result<(), String> {
-    if is_mock_mode() || idle_timeouts_disabled() {
+    if is_mock_mode() || idle_timeouts_disabled() || !is_enabled(distro) {
         return Ok(());
     }
 
@@ -155,5 +174,19 @@ mod tests {
             args.join(" "),
             format!("-d Ubuntu --exec /bin/sh -c {}", KEEP_ALIVE_SCRIPT)
         );
+    }
+
+    #[test]
+    fn with_enabled_adds_without_duplicates() {
+        let list = with_enabled(vec![], "Ubuntu", true);
+        assert_eq!(list, vec!["Ubuntu"]);
+
+        // Toggling on again, with a different case, must not duplicate.
+        let list = with_enabled(list, "ubuntu", true);
+        assert_eq!(list, vec!["ubuntu"]);
+
+        // Toggling off removes the entry case-insensitively.
+        let list = with_enabled(list, "UBUNTU", false);
+        assert!(list.is_empty());
     }
 }

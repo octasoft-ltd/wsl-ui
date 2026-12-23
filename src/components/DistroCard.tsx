@@ -4,12 +4,13 @@ import type { Distribution } from "../types/distribution";
 import { formatBytes, INSTALL_SOURCE_COLORS } from "../types/distribution";
 import { useDistroStore } from "../store/distroStore";
 import { useResourceStore } from "../store/resourceStore";
+import { useSettingsStore } from "../store/settingsStore";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DistroInfoDialog } from "./DistroInfoDialog";
 import { NoRdpDetectedDialog } from "./NoRdpDetectedDialog";
 import { QuickActionsMenu } from "./QuickActionsMenu";
 import { IconButton } from "./ui/Button";
-import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon } from "./icons";
+import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon, HelpIcon } from "./icons";
 
 interface DistroCardProps {
   distro: Distribution;
@@ -20,6 +21,10 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   const { t } = useTranslation("dashboard");
   const { startDistro, stopDistro, deleteDistro, openTerminal, openRemoteDesktop, actionInProgress, compactingDistro } = useDistroStore();
   const { getDistroResources } = useResourceStore();
+  const setKeepAliveDistro = useSettingsStore((s) => s.setKeepAliveDistro);
+  const keepAliveEnabled = useSettingsStore((s) =>
+    s.settings.keepAliveDistros.some((name) => name.toLowerCase() === distro.name.toLowerCase())
+  );
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
   const [showNoRdpDialog, setShowNoRdpDialog] = useState(false);
@@ -237,6 +242,39 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             disabled={isDisabled}
             data-testid="delete-button"
           />
+        </div>
+
+        {/* Keep running: holds a hidden WSL session while the app is open */}
+        <div className="mt-3 pt-3 flex items-center justify-between gap-3 border-t border-theme-border-primary">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="text-xs font-medium text-theme-text-secondary">
+              {t('card.keepAlive')}
+            </span>
+            <span
+              className="inline-flex items-center text-theme-text-muted cursor-help"
+              title={t('card.keepAliveTooltip')}
+            >
+              <HelpIcon size="sm" style={{ width: 14, height: 14 }} />
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={keepAliveEnabled}
+            aria-label={t('card.keepAlive')}
+            onClick={() => setKeepAliveDistro(distro.name, !keepAliveEnabled)}
+            disabled={isDisabled}
+            data-testid="keep-alive-toggle"
+            className={`relative inline-flex items-center h-6 w-11 rounded-full transition-colors shrink-0 ${
+              keepAliveEnabled ? "bg-theme-accent-primary" : "bg-theme-border-secondary"
+            } ${isDisabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+          >
+            <span
+              className={`inline-block w-4 h-4 rounded-full bg-white transition-transform ${
+                keepAliveEnabled ? "translate-x-6" : "translate-x-1"
+              }`}
+            />
+          </button>
         </div>
 
       </div>
