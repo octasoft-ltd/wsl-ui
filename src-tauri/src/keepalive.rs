@@ -159,27 +159,40 @@ pub(crate) fn renamed(list: Vec<String>, old_name: &str, new_name: &str) -> Vec<
     next
 }
 
+/// Lifecycle epochs for every enabled distribution. Call this BEFORE reading
+/// distribution state, then pass the result to [`reconcile`].
+pub fn capture_enabled_epochs() -> Vec<(String, Epoch)> {
+    get_settings()
+        .keep_alive_distros
+        .iter()
+        .map(|name| (name.clone(), capture_epoch(name)))
+        .collect()
+}
+
 /// Re-attach keep-alive sessions for enabled distributions that are running
 /// without one, e.g. because a terminal or an external `wsl` command started
 /// them. Called from the existing distribution-list poll; a session that is
 /// already held is detected in the in-memory map without touching WSL.
-pub fn reconcile(distros: &[Distribution]) {
+///
+/// `epochs` must have been captured with [`capture_enabled_epochs`] before the
+/// running state in `distros` was read. If a stop or shutdown finished in
+/// between, the epoch no longer matches and the stale `Running` entry cannot
+/// boot the stopped distribution again.
+pub fn reconcile(distros: &[Distribution], epochs: &[(String, Epoch)]) {
     if is_mock_mode() {
         return;
     }
-    let enabled = get_settings().keep_alive_distros;
     for distro in distros {
         if distro.state != DistroState::Running {
             continue;
         }
-        if !enabled
+        let Some((_, epoch)) = epochs
             .iter()
-            .any(|name| name.eq_ignore_ascii_case(&distro.name))
-        {
+            .find(|(name, _)| name.eq_ignore_ascii_case(&distro.name))
+        else {
             continue;
-        }
-        let epoch = capture_epoch(&distro.name);
-        if let Err(e) = keep_alive(&distro.name, distro.id.as_deref(), epoch) {
+        };
+        if let Err(e) = keep_alive(&distro.name, distro.id.as_deref(), *epoch) {
             log::debug!("Keep-alive reconcile for '{}': {}", distro.name, e);
         }
     }

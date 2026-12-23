@@ -58,12 +58,15 @@ pub struct WslConfigPendingStatus {
 #[tauri::command]
 pub async fn list_distributions() -> Result<Vec<Distribution>, String> {
     tokio::task::spawn_blocking(|| {
+        // Capture epochs before reading state, so a stop or shutdown that
+        // finishes while this list is being produced invalidates the reconcile.
+        let keep_alive_epochs = crate::keepalive::capture_enabled_epochs();
         let distros = WslService::list_distributions()
             .map_err(AppError::from)
             .map_err(String::from)?;
         // Re-hold enabled distros that were started outside WSL UI (terminal,
         // external wsl), and reap sessions whose client has exited.
-        crate::keepalive::reconcile(&distros);
+        crate::keepalive::reconcile(&distros, &keep_alive_epochs);
         Ok(distros)
     })
     .await
