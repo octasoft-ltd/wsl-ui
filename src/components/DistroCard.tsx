@@ -25,6 +25,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   const keepAliveEnabled = useSettingsStore((s) =>
     s.settings.keepAliveDistros.some((name) => name.toLowerCase() === distro.name.toLowerCase())
   );
+  const keepAlivePending = useSettingsStore((s) => s.keepAlivePending.includes(distro.name));
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
   const [showNoRdpDialog, setShowNoRdpDialog] = useState(false);
@@ -262,12 +263,13 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             role="switch"
             aria-checked={keepAliveEnabled}
             aria-label={t('card.keepAlive')}
+            aria-busy={keepAlivePending}
             onClick={() => setKeepAliveDistro(distro.name, !keepAliveEnabled)}
-            disabled={isDisabled}
+            disabled={isDisabled || keepAlivePending}
             data-testid="keep-alive-toggle"
             className={`relative inline-flex items-center h-6 w-11 rounded-full transition-colors shrink-0 ${
               keepAliveEnabled ? "bg-theme-accent-primary" : "bg-theme-border-secondary"
-            } ${isDisabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            } ${isDisabled || keepAlivePending ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
           >
             <span
               className={`inline-block w-4 h-4 rounded-full bg-white transition-transform ${

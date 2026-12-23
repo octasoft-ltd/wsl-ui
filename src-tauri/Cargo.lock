@@ -5712,6 +5712,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "thiserror 2.0.21",
  "tokio",
+ "windows-sys 0.61.2",
  "winreg 0.56.0",
  "wiremock",
  "wsl-core",

@@ -364,6 +364,21 @@ pub fn save_settings(settings: AppSettings) -> Result<(), String> {
     }
 }
 
+/// Modify the current settings in place under the settings lock, then persist
+/// the result. Use this instead of a read-copy-save sequence so concurrent
+/// updates cannot overwrite each other.
+pub fn mutate_settings<F>(mutate: F) -> Result<AppSettings, String>
+where
+    F: FnOnce(&mut AppSettings),
+{
+    let mut guard = SETTINGS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut next = guard.clone();
+    mutate(&mut next);
+    save_settings_to_file(&next)?;
+    *guard = next.clone();
+    Ok(next)
+}
+
 /// Get the .wslconfig file path
 fn get_wslconfig_path() -> PathBuf {
     get_user_profile().join(".wslconfig")

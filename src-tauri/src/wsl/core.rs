@@ -247,11 +247,12 @@ pub fn list_distributions() -> Result<Vec<Distribution>, WslError> {
 /// If `id` is provided, uses `--distribution-id` for more reliable identification
 pub fn start_distribution(name: &str, id: Option<&str>) -> Result<(), WslError> {
     info!("Starting distribution '{}'", name);
+    let epoch = keepalive::capture_epoch(name);
 
     let output = wsl_executor().start(name, id)?;
 
     if output.success {
-        if let Err(e) = keepalive::keep_alive(name, id) {
+        if let Err(e) = keepalive::keep_alive(name, id, epoch) {
             warn!("Failed to keep distribution '{}' running: {}", name, e);
         }
         info!("Distribution '{}' started successfully", name);
@@ -315,6 +316,15 @@ pub fn delete_distribution(name: &str) -> Result<(), WslError> {
     if !output.success {
         warn!("Delete command failed for '{}': {}", name, output.stderr);
         return Err(WslError::CommandFailed(output.stderr));
+    }
+
+    // A removed distribution must not leave its keep-alive choice behind, or a
+    // new distribution later given the same name would inherit it.
+    if let Err(e) = crate::settings::mutate_settings(|settings| {
+        settings.keep_alive_distros =
+            keepalive::with_enabled(settings.keep_alive_distros.clone(), name, false);
+    }) {
+        warn!("Failed to clear keep-alive setting for '{}': {}", name, e);
     }
 
     // Delete metadata after successful unregister
@@ -799,6 +809,14 @@ pub fn rename_distribution(
     let shortcut_path = rename_result.shortcut_path;
 
     info!("Registry updated: '{}' -> '{}'", old_name, new_name);
+
+    // The keep-alive choice is stored by name; follow the rename.
+    if let Err(e) = crate::settings::mutate_settings(|settings| {
+        settings.keep_alive_distros =
+            keepalive::renamed(settings.keep_alive_distros.clone(), &old_name, new_name);
+    }) {
+        warn!("Failed to update keep-alive setting after rename: {}", e);
+    }
 
     // Optionally update Windows Terminal profile fragment and settings.json files
     if options.update_terminal_profile {

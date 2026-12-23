@@ -11,14 +11,16 @@
 
 use std::collections::HashMap;
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use lazy_static::lazy_static;
 
 use crate::settings::{get_executable_paths, get_settings};
-use crate::utils::{get_user_profile, is_mock_mode, wsl_command};
+use crate::utils::{is_mock_mode, wsl_command};
 use crate::wsl::executor::supports_distribution_id;
+use crate::wsl::{Distribution, DistroState};
 
 /// POSIX loop instead of `sleep infinity`, so BusyBox-based distributions work.
 const KEEP_ALIVE_SCRIPT: &str = "while :; do sleep 3600; done";
@@ -29,14 +31,69 @@ const EARLY_EXIT_CHECK: Duration = Duration::from_millis(700);
 lazy_static! {
     /// Keep-alive clients, keyed by distribution name.
     static ref KEEP_ALIVE: Mutex<HashMap<String, Child>> = Mutex::new(HashMap::new());
+
+    /// Per-distribution invalidation counters. Stopping one distribution only
+    /// cancels a keep-alive that was started before that stop.
+    static ref LOCAL_EPOCH: Mutex<HashMap<String, u64>> = Mutex::new(HashMap::new());
 }
 
-/// Whether `.wslconfig` already disables WSL's idle timeouts. When it does, no
-/// session has to be held open.
-fn idle_timeouts_disabled() -> bool {
-    let content =
-        std::fs::read_to_string(get_user_profile().join(".wslconfig")).unwrap_or_default();
-    crate::commands::parse_wsl_config_timeouts(&content).timeouts_configured
+/// Bumped by a global shutdown; cancels every in-flight keep-alive.
+static GLOBAL_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Lifecycle snapshot captured before starting a distribution. Pass it to
+/// [`keep_alive`]; if a stop/delete/shutdown happened since, the keep-alive is
+/// refused instead of booting the distribution again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Epoch {
+    global: u64,
+    local: u64,
+}
+
+fn name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+/// Capture the current lifecycle epoch for `distro`.
+pub fn capture_epoch(distro: &str) -> Epoch {
+    let local = LOCAL_EPOCH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&name_key(distro))
+        .copied()
+        .unwrap_or(0);
+    Epoch {
+        global: GLOBAL_EPOCH.load(Ordering::SeqCst),
+        local,
+    }
+}
+
+fn epoch_matches(distro: &str, epoch: Epoch) -> bool {
+    if GLOBAL_EPOCH.load(Ordering::SeqCst) != epoch.global {
+        return false;
+    }
+    let current = LOCAL_EPOCH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&name_key(distro))
+        .copied()
+        .unwrap_or(0);
+    current == epoch.local
+}
+
+fn bump_local(distro: &str) {
+    let mut map = LOCAL_EPOCH.lock().unwrap_or_else(|e| e.into_inner());
+    *map.entry(name_key(distro)).or_insert(0) += 1;
+}
+
+fn bump_global() {
+    GLOBAL_EPOCH.fetch_add(1, Ordering::SeqCst);
+}
+
+fn cancelled(distro: &str) -> String {
+    format!(
+        "keep-alive for '{}' cancelled: the distribution was stopped or shut down",
+        distro
+    )
 }
 
 /// Arguments for the keep-alive client: target the distribution by id when the
@@ -73,18 +130,82 @@ pub(crate) fn with_enabled(mut list: Vec<String>, distro: &str, enabled: bool) -
     list
 }
 
+/// Follow a successful distribution rename: the saved keep-alive choice must
+/// move from the old name to the new one. A duplicate new name is collapsed.
+pub(crate) fn renamed(list: Vec<String>, old_name: &str, new_name: &str) -> Vec<String> {
+    let had_old = list.iter().any(|name| name.eq_ignore_ascii_case(old_name));
+    let mut next: Vec<String> = list
+        .into_iter()
+        .map(|name| {
+            if name.eq_ignore_ascii_case(old_name) {
+                new_name.to_string()
+            } else {
+                name
+            }
+        })
+        .collect();
+    if had_old {
+        let mut seen = false;
+        next.retain(|name| {
+            if name.eq_ignore_ascii_case(new_name) {
+                if seen {
+                    return false;
+                }
+                seen = true;
+            }
+            true
+        });
+    }
+    next
+}
+
+/// Re-attach keep-alive sessions for enabled distributions that are running
+/// without one, e.g. because a terminal or an external `wsl` command started
+/// them. Called from the existing distribution-list poll; a session that is
+/// already held is detected in the in-memory map without touching WSL.
+pub fn reconcile(distros: &[Distribution]) {
+    if is_mock_mode() {
+        return;
+    }
+    let enabled = get_settings().keep_alive_distros;
+    for distro in distros {
+        if distro.state != DistroState::Running {
+            continue;
+        }
+        if !enabled
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&distro.name))
+        {
+            continue;
+        }
+        let epoch = capture_epoch(&distro.name);
+        if let Err(e) = keep_alive(&distro.name, distro.id.as_deref(), epoch) {
+            log::debug!("Keep-alive reconcile for '{}': {}", distro.name, e);
+        }
+    }
+}
+
 /// Keep a hidden session open inside `distro`.
 ///
-/// Best-effort: errors are returned for logging and never fail the start the
-/// caller already completed. No-ops unless the distro is marked "Keep running",
-/// in mock mode, or when `.wslconfig` already disables idle timeouts.
-pub fn keep_alive(distro: &str, id: Option<&str>) -> Result<(), String> {
-    if is_mock_mode() || idle_timeouts_disabled() || !is_enabled(distro) {
+/// `epoch` must be captured with [`capture_epoch`] before the distribution was
+/// started. If a stop/shutdown/delete happened since then, this returns an
+/// error and does not boot the distribution again.
+///
+/// No-ops unless the distro is marked "Keep running" or in mock mode.
+pub fn keep_alive(distro: &str, id: Option<&str>, epoch: Epoch) -> Result<(), String> {
+    if is_mock_mode() || !is_enabled(distro) {
         return Ok(());
     }
 
+    // The mutex is held across the early-exit check so two callers cannot spawn
+    // two sessions for the same distribution. Invalidation bumps the epoch
+    // before taking this lock, which makes the check-then-insert below atomic
+    // against release/release_all.
     let mut sessions = KEEP_ALIVE.lock().unwrap_or_else(|e| e.into_inner());
     reap_finished(&mut sessions);
+    if !epoch_matches(distro, epoch) {
+        return Err(cancelled(distro));
+    }
     if sessions.contains_key(distro) {
         return Ok(());
     }
@@ -100,10 +221,17 @@ pub fn keep_alive(distro: &str, id: Option<&str>) -> Result<(), String> {
     let mut child = command
         .spawn()
         .map_err(|e| format!("failed to start keep-alive for '{}': {}", distro, e))?;
+    #[cfg(windows)]
+    job_object::attach(&child);
 
     std::thread::sleep(EARLY_EXIT_CHECK);
     match child.try_wait() {
         Ok(None) => {
+            if !epoch_matches(distro, epoch) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(cancelled(distro));
+            }
             sessions.insert(distro.to_string(), child);
             Ok(())
         }
@@ -120,6 +248,7 @@ pub fn keep_alive(distro: &str, id: Option<&str>) -> Result<(), String> {
 
 /// Drop the keep-alive session for `distro`. The caller terminates the distribution.
 pub fn release(distro: &str) {
+    bump_local(distro);
     let child = {
         let mut sessions = KEEP_ALIVE.lock().unwrap_or_else(|e| e.into_inner());
         sessions.remove(distro)
@@ -133,6 +262,7 @@ pub fn release(distro: &str) {
 /// Drop every keep-alive session. Used before a global WSL shutdown and when
 /// the app exits, so no hidden `wsl.exe` client outlives the app.
 pub fn release_all() {
+    bump_global();
     let drained: Vec<(String, Child)> = {
         let mut sessions = KEEP_ALIVE.lock().unwrap_or_else(|e| e.into_inner());
         sessions.drain().collect()
@@ -154,6 +284,83 @@ fn reap_finished(sessions: &mut HashMap<String, Child>) {
         .collect();
     for name in finished {
         sessions.remove(&name);
+    }
+}
+
+/// Put every keep-alive client in a Job Object with `KILL_ON_JOB_CLOSE`, so a
+/// crashed or force-killed app cannot leave hidden `wsl.exe` clients behind.
+#[cfg(windows)]
+mod job_object {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    use lazy_static::lazy_static;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    struct Job(HANDLE);
+
+    // The job handle is an owned kernel handle used from multiple threads;
+    // Job Object APIs accept it concurrently.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        fn create() -> Self {
+            // SAFETY: plain Win32 creation + set-information call; no pointers
+            // outlive this scope.
+            unsafe {
+                let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if handle.is_null() {
+                    log::warn!(
+                        "Could not create keep-alive job object: {}",
+                        std::io::Error::last_os_error()
+                    );
+                    return Job(handle);
+                }
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if SetInformationJobObject(
+                    handle,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const core::ffi::c_void,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) == 0
+                {
+                    log::warn!(
+                        "Could not configure keep-alive job object: {}",
+                        std::io::Error::last_os_error()
+                    );
+                }
+                Job(handle)
+            }
+        }
+
+        fn assign(&self, child: &Child) {
+            if self.0.is_null() {
+                return;
+            }
+            // SAFETY: both handles are valid for the duration of the call.
+            let ok = unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle() as HANDLE) };
+            if ok == 0 {
+                log::warn!(
+                    "Could not attach keep-alive client to job object: {}",
+                    std::io::Error::last_os_error()
+                );
+            }
+        }
+    }
+
+    lazy_static! {
+        static ref KEEP_ALIVE_JOB: Job = Job::create();
+    }
+
+    pub(super) fn attach(child: &Child) {
+        KEEP_ALIVE_JOB.assign(child);
     }
 }
 
@@ -188,5 +395,38 @@ mod tests {
         // Toggling off removes the entry case-insensitively.
         let list = with_enabled(list, "UBUNTU", false);
         assert!(list.is_empty());
+    }
+
+    #[test]
+    fn renamed_moves_the_saved_choice() {
+        let list = renamed(
+            vec!["Ubuntu".to_string(), "Debian".to_string()],
+            "ubuntu",
+            "Noble",
+        );
+        assert_eq!(list, vec!["Noble", "Debian"]);
+
+        // Renaming an unmarked distro leaves the list unchanged.
+        let list = renamed(list, "Arch", "Arch2");
+        assert_eq!(list, vec!["Noble", "Debian"]);
+
+        // A collision with an existing entry keeps only one copy.
+        let list = renamed(
+            vec!["Noble".to_string(), "Debian".to_string()],
+            "Debian",
+            "Noble",
+        );
+        assert_eq!(list, vec!["Noble"]);
+    }
+
+    #[test]
+    fn epoch_is_scoped_per_distro_then_invalidated_globally() {
+        let a = capture_epoch("Epoch-Scope-A");
+        let b = capture_epoch("Epoch-Scope-B");
+        bump_local("epoch-scope-a");
+        assert!(!epoch_matches("Epoch-Scope-A", a));
+        assert!(epoch_matches("Epoch-Scope-B", b));
+        bump_global();
+        assert!(!epoch_matches("Epoch-Scope-B", b));
     }
 }

@@ -58,9 +58,13 @@ pub struct WslConfigPendingStatus {
 #[tauri::command]
 pub async fn list_distributions() -> Result<Vec<Distribution>, String> {
     tokio::task::spawn_blocking(|| {
-        WslService::list_distributions()
+        let distros = WslService::list_distributions()
             .map_err(AppError::from)
-            .map_err(String::from)
+            .map_err(String::from)?;
+        // Re-hold enabled distros that were started outside WSL UI (terminal,
+        // external wsl), and reap sessions whose client has exited.
+        crate::keepalive::reconcile(&distros);
+        Ok(distros)
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
@@ -147,13 +151,13 @@ pub async fn stop_distribution(name: String) -> Result<(), String> {
 pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<String>, String> {
     validate_distro_name(&name).map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
-        let before = settings::get_settings();
-        let mut updated = before.clone();
-        updated.keep_alive_distros =
-            crate::keepalive::with_enabled(updated.keep_alive_distros, &name, enabled);
-        settings::save_settings(updated)?;
+        settings::mutate_settings(|s| {
+            s.keep_alive_distros =
+                crate::keepalive::with_enabled(s.keep_alive_distros.clone(), &name, enabled);
+        })?;
 
         if enabled {
+            let epoch = crate::keepalive::capture_epoch(&name);
             let result = (|| -> Result<(), String> {
                 let distros = WslService::list_distributions()
                     .map_err(AppError::from)
@@ -162,17 +166,21 @@ pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<St
                     .into_iter()
                     .find(|d| d.name.eq_ignore_ascii_case(&name))
                     .ok_or_else(|| format!("Distribution '{}' not found", name))?;
-                if distro.state == DistroState::Running {
-                    crate::keepalive::keep_alive(&name, distro.id.as_deref())
-                } else {
+                if distro.state != DistroState::Running {
                     WslService::start_distribution(&name, distro.id.as_deref())
                         .map_err(AppError::from)
-                        .map_err(String::from)
+                        .map_err(String::from)?;
                 }
+                // Hold explicitly: start_distribution treats a failed hold as
+                // best-effort, and this toggle must not report success without one.
+                crate::keepalive::keep_alive(&name, distro.id.as_deref(), epoch)
             })();
             if let Err(err) = result {
-                // Don't leave the distro marked when it could not be started.
-                settings::save_settings(before)?;
+                // Undo only this distro's entry; concurrent changes stay intact.
+                let _ = settings::mutate_settings(|s| {
+                    s.keep_alive_distros =
+                        crate::keepalive::with_enabled(s.keep_alive_distros.clone(), &name, false);
+                });
                 return Err(err);
             }
         } else {
@@ -584,7 +592,7 @@ pub async fn check_nvidia_container_toolkit(name: String, id: Option<String>) ->
 
 /// Parse .wslconfig content to check if timeout settings are configured for RDP use
 /// This is extracted for testability
-pub(crate) fn parse_wsl_config_timeouts(content: &str) -> WslConfigStatus {
+fn parse_wsl_config_timeouts(content: &str) -> WslConfigStatus {
     // Check for uncommented timeout settings with -1 value
     // Lines starting with # are comments and should be ignored
     let has_instance_timeout = content.lines().any(|line| {
