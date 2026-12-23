@@ -7,6 +7,7 @@ mod constants;
 mod distro_catalog;
 mod download;
 mod error;
+mod keepalive;
 mod metadata;
 mod oci;
 mod settings;
@@ -585,6 +586,11 @@ fn main() {
             get_distro_gpu_status,
             check_nvidia_container_toolkit,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                keepalive::release_all();
+            }
+        });
 }

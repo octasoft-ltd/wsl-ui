@@ -538,7 +538,7 @@ pub async fn check_nvidia_container_toolkit(name: String, id: Option<String>) ->
 
 /// Parse .wslconfig content to check if timeout settings are configured for RDP use
 /// This is extracted for testability
-fn parse_wsl_config_timeouts(content: &str) -> WslConfigStatus {
+pub(crate) fn parse_wsl_config_timeouts(content: &str) -> WslConfigStatus {
     // Check for uncommented timeout settings with -1 value
     // Lines starting with # are comments and should be ignored
     let has_instance_timeout = content.lines().any(|line| {

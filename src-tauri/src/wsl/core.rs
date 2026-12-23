@@ -11,6 +11,7 @@ use wsl_core::parse_wsl_list_output;
 
 use super::executor::{resource_monitor, wsl_executor};
 use super::types::{CompactResult, Distribution, DistroState, WslError, MountedDisk, MountDiskOptions, PhysicalDisk, WSL_REGISTRY_PATH};
+use crate::keepalive;
 use crate::metadata;
 
 /// Parse bytes trimmed from fstrim output
@@ -250,6 +251,9 @@ pub fn start_distribution(name: &str, id: Option<&str>) -> Result<(), WslError> 
     let output = wsl_executor().start(name, id)?;
 
     if output.success {
+        if let Err(e) = keepalive::keep_alive(name, id) {
+            warn!("Failed to keep distribution '{}' running: {}", name, e);
+        }
         info!("Distribution '{}' started successfully", name);
         return Ok(());
     }
@@ -265,6 +269,7 @@ pub fn start_distribution(name: &str, id: Option<&str>) -> Result<(), WslError> 
 /// Stop/terminate a specific WSL distribution with timeout
 pub fn stop_distribution(name: &str) -> Result<(), WslError> {
     info!("Stopping distribution '{}'", name);
+    keepalive::release(name);
 
     let output = wsl_executor().terminate(name)?;
 
@@ -282,6 +287,7 @@ pub fn stop_distribution(name: &str) -> Result<(), WslError> {
 /// Force stop all WSL distributions (nuclear option)
 pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
     info!("Force stopping distribution '{}' (will shutdown all WSL)", name);
+    keepalive::release_all();
 
     let output = wsl_executor().shutdown()?;
 
@@ -299,6 +305,7 @@ pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
 /// Delete/unregister a WSL distribution
 pub fn delete_distribution(name: &str) -> Result<(), WslError> {
     info!("Deleting distribution '{}'", name);
+    keepalive::release(name);
 
     // Get the ID before deletion so we can clean up metadata
     let distro_id = metadata::get_distro_id_by_name(name);
@@ -326,6 +333,7 @@ pub fn delete_distribution(name: &str) -> Result<(), WslError> {
 /// Shutdown all WSL distributions
 pub fn shutdown_all() -> Result<(), WslError> {
     info!("Shutting down all WSL instances");
+    keepalive::release_all();
 
     let output = wsl_executor().shutdown()?;
 
@@ -345,6 +353,7 @@ pub fn shutdown_all() -> Result<(), WslError> {
 /// WARNING: This may cause data loss in running distributions
 pub fn force_kill_wsl() -> Result<(), WslError> {
     info!("Force killing all WSL processes using wsl --shutdown --force");
+    keepalive::release_all();
 
     // Use --force directly for immediate termination
     let output = wsl_executor().shutdown_force()?;
