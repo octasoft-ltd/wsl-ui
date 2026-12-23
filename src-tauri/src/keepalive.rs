@@ -35,6 +35,18 @@ lazy_static! {
     /// Per-distribution invalidation counters. Stopping one distribution only
     /// cancels a keep-alive that was started before that stop.
     static ref LOCAL_EPOCH: Mutex<HashMap<String, u64>> = Mutex::new(HashMap::new());
+
+    /// Serializes a whole stop/delete/shutdown sequence with keep-alive
+    /// creation. A stop holds this from release until the distribution is
+    /// verified stopped, so a poll that started during termination cannot
+    /// attach a new hold when the stop finishes.
+    static ref LIFECYCLE: Mutex<()> = Mutex::new(());
+}
+
+/// Hold this guard for the whole stop/delete/shutdown operation. `keep_alive`
+/// takes the same lock, so no session can be created in the middle of a stop.
+pub fn lock_lifecycle() -> std::sync::MutexGuard<'static, ()> {
+    LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Bumped by a global shutdown; cancels every in-flight keep-alive.
@@ -209,6 +221,10 @@ pub fn keep_alive(distro: &str, id: Option<&str>, epoch: Epoch) -> Result<(), St
     if is_mock_mode() || !is_enabled(distro) {
         return Ok(());
     }
+
+    // Taking the lifecycle gate first means a stop/shutdown that is in flight
+    // completes (and bumps epochs) before this check-and-spawn can run.
+    let _lifecycle = lock_lifecycle();
 
     // The mutex is held across the early-exit check so two callers cannot spawn
     // two sessions for the same distribution. Invalidation bumps the epoch

@@ -270,6 +270,10 @@ pub fn start_distribution(name: &str, id: Option<&str>) -> Result<(), WslError> 
 /// Stop/terminate a specific WSL distribution with timeout
 pub fn stop_distribution(name: &str) -> Result<(), WslError> {
     info!("Stopping distribution '{}'", name);
+    // Serialize with keep-alive creation for the whole stop, and bump the
+    // epoch again afterwards so a reconcile that read state during termination
+    // cannot attach a session.
+    let _lifecycle = keepalive::lock_lifecycle();
     keepalive::release(name);
 
     let output = wsl_executor().terminate(name)?;
@@ -281,6 +285,7 @@ pub fn stop_distribution(name: &str) -> Result<(), WslError> {
 
     debug!("Verifying distribution '{}' has stopped", name);
     wait_for_stopped(Some(name), std::time::Duration::from_secs(30))?;
+    keepalive::release(name);
     info!("Distribution '{}' stopped successfully", name);
     Ok(())
 }
@@ -288,6 +293,7 @@ pub fn stop_distribution(name: &str) -> Result<(), WslError> {
 /// Force stop all WSL distributions (nuclear option)
 pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
     info!("Force stopping distribution '{}' (will shutdown all WSL)", name);
+    let _lifecycle = keepalive::lock_lifecycle();
     keepalive::release_all();
 
     let output = wsl_executor().shutdown()?;
@@ -299,6 +305,7 @@ pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
 
     debug!("Verifying all distributions have stopped");
     wait_for_stopped(None, std::time::Duration::from_secs(15))?;
+    keepalive::release_all();
     info!("All WSL instances shut down (force stop successful)");
     Ok(())
 }
@@ -306,6 +313,7 @@ pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
 /// Delete/unregister a WSL distribution
 pub fn delete_distribution(name: &str) -> Result<(), WslError> {
     info!("Deleting distribution '{}'", name);
+    let _lifecycle = keepalive::lock_lifecycle();
     keepalive::release(name);
 
     // Get the ID before deletion so we can clean up metadata
@@ -317,6 +325,7 @@ pub fn delete_distribution(name: &str) -> Result<(), WslError> {
         warn!("Delete command failed for '{}': {}", name, output.stderr);
         return Err(WslError::CommandFailed(output.stderr));
     }
+    keepalive::release(name);
 
     // A removed distribution must not leave its keep-alive choice behind, or a
     // new distribution later given the same name would inherit it.
@@ -343,6 +352,7 @@ pub fn delete_distribution(name: &str) -> Result<(), WslError> {
 /// Shutdown all WSL distributions
 pub fn shutdown_all() -> Result<(), WslError> {
     info!("Shutting down all WSL instances");
+    let _lifecycle = keepalive::lock_lifecycle();
     keepalive::release_all();
 
     let output = wsl_executor().shutdown()?;
@@ -354,6 +364,7 @@ pub fn shutdown_all() -> Result<(), WslError> {
 
     debug!("Verifying all distributions have stopped");
     wait_for_stopped(None, std::time::Duration::from_secs(15))?;
+    keepalive::release_all();
     info!("All WSL instances shut down");
     Ok(())
 }
@@ -363,6 +374,7 @@ pub fn shutdown_all() -> Result<(), WslError> {
 /// WARNING: This may cause data loss in running distributions
 pub fn force_kill_wsl() -> Result<(), WslError> {
     info!("Force killing all WSL processes using wsl --shutdown --force");
+    let _lifecycle = keepalive::lock_lifecycle();
     keepalive::release_all();
 
     // Use --force directly for immediate termination
@@ -386,6 +398,7 @@ pub fn force_kill_wsl() -> Result<(), WslError> {
         }
     }
 
+    keepalive::release_all();
     info!("WSL force shutdown completed - WSL will start automatically on next use");
     Ok(())
 }
