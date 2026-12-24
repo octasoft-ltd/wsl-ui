@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComposeTool, DockerContainer } from "../types/docker";
 import { COMPOSE_TEMPLATES, DockerComposePanel } from "./DockerComposePanel";
+import { dockerService } from "../services/dockerService";
 
 const compose: ComposeTool = { available: true, legacy: false, version: "2.29.1" };
 
@@ -178,5 +179,40 @@ describe("DockerComposePanel editor", () => {
         .some((line) => /^\s*-\s*"?\d+:\d+"?\s*$/.test(line)),
     ).map((template) => template.id);
     expect(exposed).toEqual([]);
+  });
+});
+
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+describe("DockerComposePanel log stream", () => {
+  const original = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (original) Object.defineProperty(document, "visibilityState", original);
+  });
+
+  it("stops following while the window is hidden and resumes when it is shown", async () => {
+    // A minimised window with a log dialog open used to keep reading the follow
+    // stream and re-rendering for every line, indefinitely.
+    const start = vi
+      .spyOn(dockerService, "startComposeLogs")
+      .mockImplementation(async () => undefined);
+    const stop = vi.spyOn(dockerService, "stopLogs").mockImplementation(async () => undefined);
+    setVisibility("visible");
+    openPanel({ containers: [member("c1", "blog")] });
+    fireEvent.click(within(screen.getByTestId("docker-stack-blog")).getByRole("button", { name: "Logs" }));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+
+    setVisibility("hidden");
+    await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    expect(start).toHaveBeenCalledTimes(1);
+
+    setVisibility("visible");
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
   });
 });

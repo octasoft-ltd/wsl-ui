@@ -256,6 +256,55 @@ describe("entries the row cannot show", () => {
     ).toBe(mountWithOptions);
   });
 
+  it("refuses to turn a tmpfs mount into an anonymous volume", () => {
+    const source = `services:
+  web:
+    image: nginx
+    volumes:
+      - type: tmpfs
+        target: /cache
+`;
+    expect(parseCompose(source).services[0].conflicts).toContain("volumes");
+    // Rewriting any mount of that service used to drop `type` and emit `/cache`, which
+    // compose then reads as an anonymous volume backed by disk storage.
+    expect(
+      setServiceVolumes(source, "web", [{ source: "data", target: "/data", readOnly: false }]),
+    ).toBe(source);
+  });
+
+  it("keeps the long mount forms whose short form would mean something else", () => {
+    // `source: data` with type bind is a relative host path; the short syntax reads it as
+    // a named volume instead, and `type: volume` with a path source is not a volume name.
+    const relativeBind =
+      "services:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: data\n        target: /data\n";
+    expect(parseCompose(relativeBind).services[0].conflicts).toContain("volumes");
+    const volumeWithHostPath =
+      "services:\n  web:\n    image: nginx\n    volumes:\n      - type: volume\n        source: ./data\n        target: /data\n";
+    expect(parseCompose(volumeWithHostPath).services[0].conflicts).toContain("volumes");
+    const namedPipe =
+      "services:\n  web:\n    image: nginx\n    volumes:\n      - type: npipe\n        source: \\\\.\\pipe\\x\n        target: /x\n";
+    expect(parseCompose(namedPipe).services[0].conflicts).toContain("volumes");
+  });
+
+  it("edits the long mounts the short form represents exactly", () => {
+    const bind =
+      "services:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n        read_only: true\n";
+    expect(parseCompose(bind).services[0].conflicts).not.toContain("volumes");
+    const rows = parseCompose(bind).services[0].volumes;
+    expect(rows).toEqual([{ source: "./data", target: "/data", readOnly: true }]);
+    const next = setServiceVolumes(bind, "web", [
+      ...rows,
+      { source: "/srv/x", target: "/x", readOnly: false },
+    ]);
+    expect(next).toContain("./data:/data:ro");
+    expect(next).toContain("/srv/x:/x");
+
+    const named =
+      "services:\n  web:\n    image: nginx\n    volumes:\n      - type: volume\n        source: dbdata\n        target: /var/lib/db\n";
+    expect(parseCompose(named).services[0].conflicts).not.toContain("volumes");
+    expect(setServiceVolumes(named, "web", [])).not.toContain("dbdata");
+  });
+
   it("refuses to flatten a network that carries options", () => {
     const source = `services:
   web:

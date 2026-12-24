@@ -5,6 +5,7 @@
  * labels, status dots and the same button/modal primitives.
  */
 
+import { useWindowVisible } from "../hooks/useWindowVisible";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -1569,9 +1570,8 @@ export function DockerPage() {
   const [logsError, setLogsError] = useState<DockerError | null>(null);
   const [statsByContainer, setStatsByContainer] = useState<Record<string, DockerContainerStats>>({});
   const [statsError, setStatsError] = useState<DockerError | null>(null);
-  const [windowVisible, setWindowVisible] = useState(
-    () => document.visibilityState === "visible",
-  );
+  // Follows Settings locale and window visibility; see useWindowVisible.
+  const windowVisible = useWindowVisible();
   /** Last time a background refresh was requested; collapses focus/visibility bursts. */
   const lastSilentRefreshAt = useRef(0);
 
@@ -1598,9 +1598,7 @@ export function DockerPage() {
   // stopped while hidden is not poked with a (failing) snapshot request.
   useEffect(() => {
     const onVisibilityChange = () => {
-      const visible = document.visibilityState === "visible";
-      setWindowVisible(visible);
-      if (!visible) return;
+      if (document.visibilityState !== "visible") return;
       if (!useDockerStore.getState().distro) return;
       void useDistroStore
         .getState()
@@ -1804,9 +1802,12 @@ export function DockerPage() {
 
   // Follow the container's log stream while the modal is open: the tail is
   // read once, then new lines arrive through the channel until the user closes
-  // the modal or changes the tail size.
+  // the modal, changes the tail size, or minimises the window. A hidden window
+  // keeps no stream: a busy container would otherwise push lines into React
+  // state, over the IPC channel, for as long as it stays out of sight. Showing
+  // it again restarts the follow from the configured tail.
   useEffect(() => {
-    if (!logsTarget || logsTarget.distro !== distro) {
+    if (!windowVisible || !logsTarget || logsTarget.distro !== distro) {
       setLogsLoading(false);
       return;
     }
@@ -1852,7 +1853,7 @@ export function DockerPage() {
       disposed = true;
       void dockerService.stopLogs(logsTarget.distro, session).catch(() => undefined);
     };
-  }, [distro, logsTarget, logsTail]);
+  }, [distro, logsTarget, logsTail, windowVisible]);
 
   const openLogs = useCallback((container: DockerContainer) => {
     const current = useDockerStore.getState().distro;

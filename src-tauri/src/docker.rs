@@ -3172,7 +3172,6 @@ pub async fn docker_stats_start(
                 "stats session id must be positive",
             ));
         }
-        ensure_distro_running(&distro)?;
 
         // Mark the start pending before any slow work; the guard owns the
         // child from spawn on and kills it if registration never happens.
@@ -3182,6 +3181,11 @@ pub async fn docker_stats_start(
         // happens while we spawn makes the registration below discard itself.
         let epoch = current_epoch();
 
+        // The pending entry and the epoch are taken *before* the readiness check: a tab
+        // switch or a closed dialog during `ensure_distro_running` must find something to
+        // cancel, or the stop is discarded and this start later spawns a stream
+        // whose cleanup already ran.
+        ensure_distro_running(&distro)?;
         let args: Vec<String> = ["stats", "--no-trunc", "--format", "{{json .}}"]
             .iter()
             .map(|arg| arg.to_string())
@@ -3418,12 +3422,16 @@ pub async fn docker_image_pull_start(
                 "pull session id must be positive",
             ));
         }
-        ensure_distro_running(&distro)?;
 
         let key = stream_key("pull", &distro);
         let mut guard = StartGuard::begin(key.clone(), session);
         let epoch = current_epoch();
 
+        // The pending entry and the epoch are taken *before* the readiness check: a tab
+        // switch or a closed dialog during `ensure_distro_running` must find something to
+        // cancel, or the stop is discarded and this start later spawns a stream
+        // whose cleanup already ran.
+        ensure_distro_running(&distro)?;
         // `docker pull` has no `--progress` flag (the CLI reference lists only
         // `-a`, `--platform` and `-q`), so passing one would fail the whole pull.
         // Layer progress is printed to stderr when stdout is a pipe, and the
@@ -3554,12 +3562,16 @@ fn run_log_stream(
             "logs session id must be positive",
         ));
     }
-    ensure_distro_running(distro)?;
 
     let key = stream_key("logs", distro);
     let mut guard = StartGuard::begin(key.clone(), session);
     let epoch = current_epoch();
 
+    // The pending entry and the epoch are taken *before* the readiness check: a tab
+    // switch or a closed dialog during `ensure_distro_running` must find something to
+    // cancel, or the stop is discarded and this start later spawns a stream
+    // whose cleanup already ran.
+    ensure_distro_running(distro)?;
     let mut child = spawn_stream_child(distro, false, program, args)?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -4073,12 +4085,78 @@ fn engine_config_save(distro: &str, content: &str) -> Result<(), DockerError> {
     engine_config_write(distro, body)
 }
 
+/// The mode to give the replacement `daemon.json`: the one the file has now, or
+/// `0600` when there is nothing to copy. Anything unexpected falls back to `0600`,
+/// which also keeps the result safe to hand to `chmod` as a single argument.
+fn normalize_file_mode(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let octal = !trimmed.is_empty()
+        && trimmed.len() <= 4
+        && trimmed.chars().all(|digit| ('0'..='7').contains(&digit));
+    if octal {
+        format!("{trimmed:0>4}")
+    } else {
+        "0600".to_string()
+    }
+}
+
+fn daemon_json_mode(distro: &str) -> String {
+    let stat = wsl_executor().exec_program_with_stdin(
+        distro,
+        None,
+        "stat",
+        &["-c", "%a", "--", DAEMON_JSON],
+        &[],
+        true,
+        30,
+    );
+    match stat {
+        Ok(output) if output.success => normalize_file_mode(&output.stdout),
+        _ => "0600".to_string(),
+    }
+}
+
 fn engine_config_write(distro: &str, body: &str) -> Result<(), DockerError> {
     let mkdir = wsl_executor()
         .exec_program_with_stdin(distro, None, "mkdir", &["-p", "--", "/etc/docker"], &[], true, 30)
         .map_err(|error| map_wsl_error(distro, error))?;
     if !mkdir.success {
         return Err(classify_failure(distro, &mkdir.stderr, &mkdir.stdout));
+    }
+    // The replacement must never be more readable than the file it replaces. `tee`
+    // would create the temp under root's umask (commonly 022, so 0644) and the `mv`
+    // below would leave a `daemon.json` every user in the distribution can read —
+    // that is where logging credentials and registry options live. So ask the current
+    // file for its mode, create the temp, and set that mode *before* anything is
+    // written into it.
+    let mode = daemon_json_mode(distro);
+    let touch = wsl_executor()
+        .exec_program_with_stdin(distro, None, "touch", &["--", DAEMON_JSON_TMP], &[], true, 30)
+        .map_err(|error| map_wsl_error(distro, error))?;
+    let chmod = wsl_executor()
+        .exec_program_with_stdin(
+            distro,
+            None,
+            "chmod",
+            &[mode.as_str(), "--", DAEMON_JSON_TMP],
+            &[],
+            true,
+            30,
+        )
+        .map_err(|error| map_wsl_error(distro, error))?;
+    if !touch.success || !chmod.success {
+        // Nothing written yet, and the temp may carry the wrong mode: remove it
+        // rather than leave it for a later `tee` to fill in.
+        let _ = wsl_executor().exec_program_with_stdin(
+            distro,
+            None,
+            "rm",
+            &["-f", "--", DAEMON_JSON_TMP],
+            &[],
+            true,
+            30,
+        );
+        return Err(classify_failure(distro, &chmod.stderr, &chmod.stdout));
     }
     let mut lined = body.to_string();
     if !lined.ends_with('\n') {
@@ -4240,6 +4318,18 @@ pub async fn docker_registry_login(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn replacement_config_keeps_the_existing_mode() {
+        // `stat -c %a` answers with the digits and a newline; anything else must not
+        // reach chmod as a free-form argument.
+        assert_eq!(normalize_file_mode("600\n"), "0600");
+        assert_eq!(normalize_file_mode(" 644 "), "0644");
+        assert_eq!(normalize_file_mode("1777"), "1777");
+        for unexpected in ["", "\n", "-644", "0o644", "644555", "rw-r--r--", "6 4 4"] {
+            assert_eq!(normalize_file_mode(unexpected), "0600", "{unexpected:?}");
+        }
+    }
+
     use super::*;
 
     #[test]

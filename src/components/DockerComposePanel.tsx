@@ -17,6 +17,7 @@ import { Input, Select } from "./ui/Input";
 import { LoadingSpinner } from "./ui/States";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ComposeForm } from "./ComposeForm";
+import { useWindowVisible } from "../hooks/useWindowVisible";
 import { CloseIcon, DownloadIcon, RefreshIcon, StopIcon, TerminalIcon, TrashIcon, WarningIcon } from "./icons";
 
 export interface ComposeTemplate {
@@ -313,6 +314,7 @@ export function DockerComposePanel({
   const [logsLoading, setLogsLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const sessionRef = useRef(0);
+  const windowVisible = useWindowVisible();
 
   const closeLogs = useCallback(() => {
     if (sessionRef.current) {
@@ -323,9 +325,11 @@ export function DockerComposePanel({
     setLogsLoading(false);
   }, [distro]);
 
-  // Stream the compose logs while the modal is open.
+  // Stream the compose logs while the modal is open and the window is shown —
+  // same reason as the container logs: a minimised window should not keep
+  // reading a follow stream nobody can see.
   useEffect(() => {
-    if (!logsProject) return;
+    if (!windowVisible || !logsProject) return;
     let disposed = false;
     const session = Date.now() * 1000 + Math.floor(Math.random() * 1000);
     sessionRef.current = session;
@@ -362,7 +366,7 @@ export function DockerComposePanel({
       disposed = true;
       void dockerService.stopLogs(distro, session).catch(() => undefined);
     };
-  }, [distro, logsProject, compose.legacy]);
+  }, [distro, logsProject, compose.legacy, windowVisible]);
 
   const openEditor = async (project: string) => {
     setEditorError(null);

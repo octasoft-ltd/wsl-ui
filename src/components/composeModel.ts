@@ -111,6 +111,19 @@ const SHOWN_VOLUME_MODES = new Set(["ro", "rw"]);
 /** Long-form mount keys the row represents. `bind.propagation` and friends are not. */
 const SHOWN_VOLUME_KEYS = new Set(["type", "source", "target", "read_only"]);
 const SHOWN_PORT_KEYS = new Set(["target", "published", "protocol", "host_ip"]);
+/** Mount types the short syntax can express without changing what docker does. */
+const SHORT_FORM_TYPES = new Set(["bind", "volume"]);
+
+/** Sources the short syntax reads as a bind mount rather than a named volume. */
+function looksLikeBindPath(source: string): boolean {
+  return (
+    source.startsWith("/") ||
+    source.startsWith("./") ||
+    source.startsWith("../") ||
+    source.startsWith("~") ||
+    /^[a-zA-Z]:[\\/]/.test(source)
+  );
+}
 
 type Json = Record<string, unknown>;
 
@@ -154,7 +167,20 @@ export function isVolumeEntrySupported(item: unknown): boolean {
     return false;
   }
   if (isPlainMap(item)) {
-    return "target" in item && Object.keys(item).every((key) => SHOWN_VOLUME_KEYS.has(key));
+    if (!("target" in item)) return false;
+    if (!Object.keys(item).every((key) => SHOWN_VOLUME_KEYS.has(key))) return false;
+    // `type` is the one key the row cannot carry, so a long mapping is only editable when
+    // the short form it becomes means the same thing. tmpfs and named pipes have no short
+    // form, and a bind source that does not look like a path (`source: data`) would come
+    // back as a named volume — those stay with the YAML editor.
+    if ("type" in item) {
+      const type = String(item.type ?? "").trim().toLowerCase();
+      if (!SHORT_FORM_TYPES.has(type)) return false;
+      const source = typeof item.source === "string" ? item.source.trim() : "";
+      if (type === "bind" && (!source || !looksLikeBindPath(source))) return false;
+      if (type === "volume" && source && looksLikeBindPath(source)) return false;
+    }
+    return true;
   }
   return false;
 }
