@@ -180,7 +180,9 @@
       "30seconds": "30 sekund",
       "1minute": "1 minuta",
       "2minutes": "2 minuty"
-    }
+    },
+    "docker": "Okno Docker",
+    "dockerDesc": "Jak często okno Docker odświeża kontenery, obrazy, wolumeny, sieci i zajętość dysku; trzy razy szybciej przy działających kontenerach i znacznie wolniej, gdy brak kontaktu z silnikiem."
   },
   "timeouts": {
     "title": "Limity czasu WSL",

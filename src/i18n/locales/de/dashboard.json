@@ -27,6 +27,8 @@
     "launch": "Starten",
     "openTerminal": "Terminal öffnen",
     "openRdp": "Remotedesktop öffnen",
+    "terminalShort": "Terminal",
+    "rdpShort": "RDP",
     "quickActions": "Schnellaktionen",
     "deleteDistro": "Distribution löschen",
     "ipTooltip": "Klicken, um IP-Adresse zu kopieren"

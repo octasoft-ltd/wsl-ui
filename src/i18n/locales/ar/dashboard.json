@@ -27,6 +27,8 @@
     "launch": "تشغيل",
     "openTerminal": "فتح الطرفية",
     "openRdp": "فتح سطح المكتب البعيد",
+    "terminalShort": "الطرفية",
+    "rdpShort": "سطح المكتب البعيد",
     "quickActions": "إجراءات سريعة",
     "deleteDistro": "حذف التوزيعة",
     "ipTooltip": "انقر لنسخ عنوان IP"

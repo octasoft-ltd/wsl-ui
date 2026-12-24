@@ -46,6 +46,19 @@
     "communityCatalog": "Community Catalog (LXC)",
     "communityCatalogText": "Browse hundreds of distributions from the Linux Containers image server."
   },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "How Docker is accessed",
+    "howItWorksText": "There is no network connection, no background client and no password. The app runs commands through wsl.exe inside the selected distribution and talks to that distribution's own Docker Engine over its local Unix socket (/var/run/docker.sock). When curl is available, snapshots read the Engine HTTP API directly and otherwise fall back to the docker CLI automatically. Live CPU/memory comes from a single docker stats stream, and actions run docker start/stop/rm/... with argument arrays, never a shell string.",
+    "requirementsTitle": "Requirements",
+    "requirementsText": "The distribution must have Docker Engine installed (Docker Desktop only counts if its WSL integration provides the socket), the dockerd daemon must be running, and your WSL user must have read/write access to the socket — normally by being a member of the docker group.",
+    "noPasswordTitle": "No password needed",
+    "noPasswordText": "Docker's local access control is the socket's file permissions (root:docker, 0660), not a password. The app never asks for or stores a password and never runs sudo. Without socket access you get a permission-denied error with a hint; if the daemon is not running you get a daemon-unavailable error. Starting dockerd the first time is up to you and usually needs sudo.",
+    "otherMachinesTitle": "Using it on another computer",
+    "otherMachinesText": "Nothing is tied to this machine. Any PC with WSL 2 and a distribution that meets the requirements works out of the box; minimal distributions without curl simply use the CLI path. Rootless Docker or custom DOCKER_HOST, DOCKER_CONTEXT or Docker context settings automatically fall back to the docker CLI, so the app always reaches the same engine as docker itself.",
+    "setupTitle": "One-time preparation (Ubuntu example)",
+    "setupText": "Run inside the distribution:"
+  },
   "backupRestore": {
     "title": "Backup & Restore",
     "export": "Export",

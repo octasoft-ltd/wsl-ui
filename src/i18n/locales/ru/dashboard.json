@@ -27,6 +27,8 @@
     "launch": "Запустить",
     "openTerminal": "Открыть терминал",
     "openRdp": "Открыть удалённый рабочий стол",
+    "terminalShort": "Терминал",
+    "rdpShort": "RDP",
     "quickActions": "Быстрые действия",
     "deleteDistro": "Удалить дистрибутив",
     "ipTooltip": "Нажмите, чтобы скопировать IP-адрес"

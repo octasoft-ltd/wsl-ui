@@ -180,7 +180,9 @@
       "30seconds": "30 Sekunden",
       "1minute": "1 Minute",
       "2minutes": "2 Minuten"
-    }
+    },
+    "docker": "Docker-Fenster",
+    "dockerDesc": "Wie oft das Docker-Fenster Container, Images, Volumes, Netzwerke und Speicherbelegung aktualisiert – dreimal schneller, solange Container laufen, und deutlich langsamer, wenn die Engine nicht erreichbar ist."
   },
   "timeouts": {
     "title": "WSL-Zeitlimits",

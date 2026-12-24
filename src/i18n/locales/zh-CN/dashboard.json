@@ -27,6 +27,8 @@
     "launch": "启动",
     "openTerminal": "打开终端",
     "openRdp": "打开远程桌面",
+    "terminalShort": "终端",
+    "rdpShort": "远程桌面",
     "quickActions": "快捷操作",
     "deleteDistro": "删除发行版",
     "ipTooltip": "点击复制 IP 地址"

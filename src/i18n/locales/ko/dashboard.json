@@ -27,6 +27,8 @@
     "launch": "시작",
     "openTerminal": "터미널 열기",
     "openRdp": "원격 데스크톱 열기",
+    "terminalShort": "터미널",
+    "rdpShort": "원격 데스크톱",
     "quickActions": "빠른 작업",
     "deleteDistro": "배포판 삭제",
     "ipTooltip": "클릭하여 IP 주소 복사"

@@ -27,6 +27,8 @@
     "launch": "Lancer",
     "openTerminal": "Ouvrir le terminal",
     "openRdp": "Ouvrir le Bureau à distance",
+    "terminalShort": "Terminal",
+    "rdpShort": "Bureau à distance",
     "quickActions": "Actions rapides",
     "deleteDistro": "Supprimer la distribution",
     "ipTooltip": "Cliquer pour copier l'adresse IP"
