@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
-import { loadLanguage, supportedLanguages, resolveLanguage } from "./i18n";
+import { useLocaleSync } from "./hooks/useLocaleSync";
 import { useDistroStore } from "./store/distroStore";
 import { useMountStore } from "./store/mountStore";
 import { useSettingsStore } from "./store/settingsStore";
@@ -30,10 +30,10 @@ import { info, debug } from "./utils/logger";
 type AppPage = "main" | "settings";
 
 function App() {
-  const { t, i18n } = useTranslation("errors");
+  const { t } = useTranslation("errors");
   const { distributions, fetchDistros, error, errorId, isTimeoutError, clearError, forceKillWsl, actionInProgress, isLoading: distrosLoading } = useDistroStore();
   const { showMountDialog, closeMountDialog, loadMountedDisks } = useMountStore();
-  const { settings, loadSettings, updateSetting, hasLoaded } = useSettingsStore();
+  const { settings, loadSettings, updateSetting } = useSettingsStore();
   const { notifications, removeNotification } = useNotificationStore();
   const { checkPreflight, isReady: wslReady } = usePreflightStore();
   const { startupActionOutput, clearStartupActionOutput } = useActionsStore();
@@ -42,6 +42,8 @@ function App() {
   const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [showTelemetryOptIn, setShowTelemetryOptIn] = useState(false);
   const telemetryTrackedRef = useRef(false);
+
+  useLocaleSync();
   const {
     shouldShowPrompt: showReviewPrompt,
     handleReview,
@@ -109,29 +111,6 @@ function App() {
       return () => clearTimeout(timer);
     }
   }, [settings]);
-
-  // Sync locale from settings to i18next (only after real settings are loaded)
-  useEffect(() => {
-    if (!hasLoaded) {
-      debug("[App] Locale sync: waiting for settings to load");
-      return;
-    }
-    const locale = settings.locale || "auto";
-    const targetLang = locale === "auto"
-      ? resolveLanguage(navigator.language)
-      : locale;
-    debug(`[App] Locale sync: locale=${locale}, targetLang=${targetLang}, i18n.language=${i18n.language}, navigator.language=${navigator.language}`);
-    // Sync localStorage so i18next LanguageDetector uses the correct language
-    // on next startup before Tauri settings load asynchronously
-    localStorage.setItem("wsl-ui-language", targetLang);
-    // Always load language resources then apply — do NOT guard on i18n.language
-    // already matching, because LanguageDetector may set i18n.language from
-    // localStorage without actually loading the lazy translation bundle.
-    loadLanguage(targetLang).then(() => i18n.changeLanguage(targetLang));
-    // Set RTL direction for Arabic
-    const langConfig = supportedLanguages.find((l) => l.code === targetLang);
-    document.documentElement.dir = langConfig && "dir" in langConfig && langConfig.dir === "rtl" ? "rtl" : "ltr";
-  }, [hasLoaded, settings?.locale, i18n]);
 
   // Track app_started event (once per session, if telemetry enabled and distros loaded)
   useEffect(() => {

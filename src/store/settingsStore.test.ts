@@ -1,10 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "./settingsStore";
+import { emit } from "@tauri-apps/api/event";
+import { mergeSettings, useSettingsStore } from "./settingsStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
+import { DEFAULT_POLLING_INTERVALS } from "../types/polling";
 import type { AppSettings } from "../types/settings";
 
 // Note: @tauri-apps/api/core is mocked in test/setup.ts
+vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(() => Promise.resolve()) }));
 
 // Mock preflightStore to prevent side effects from our cross-store hooks
 vi.mock("./preflightStore", () => ({
@@ -215,6 +218,56 @@ describe("settingsStore", () => {
       // Other settings should be preserved
       expect(useSettingsStore.getState().settings.terminalCommand).toBe("wt");
       expect(useSettingsStore.getState().settings.usePreReleaseUpdates).toBe(true);
+    });
+  });
+
+  describe("cross-window sync", () => {
+    beforeEach(() => {
+      vi.mocked(emit).mockClear();
+    });
+
+    it("broadcasts a saved change so an open Docker window follows it", async () => {
+      // The Docker window is a second webview with its own store; without this it polls on
+      // whatever the interval was when it opened.
+      vi.mocked(invoke).mockResolvedValue(undefined);
+
+      await useSettingsStore
+        .getState()
+        .updateSetting("pollingIntervals", { ...DEFAULT_SETTINGS.pollingIntervals, docker: 60000 });
+
+      expect(emit).toHaveBeenCalledWith(
+        "settings-changed",
+        expect.objectContaining({
+          pollingIntervals: expect.objectContaining({ docker: 60000 }),
+        }),
+      );
+    });
+
+    it("does not broadcast a save that failed", async () => {
+      vi.mocked(invoke).mockRejectedValue(new Error("disk full"));
+
+      await useSettingsStore.getState().saveSettings(DEFAULT_SETTINGS);
+
+      expect(useSettingsStore.getState().error).toBe("disk full");
+      expect(emit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("mergeSettings", () => {
+    it("fills in intervals an older settings file cannot know about", () => {
+      // A file written before the Docker interval existed must not lose the option, and
+      // must not reset the values the user did set.
+      const merged = mergeSettings({
+        pollingIntervals: { distros: 15000, resources: 5000, health: 20000 } as unknown as AppSettings["pollingIntervals"],
+      });
+
+      expect(merged.pollingIntervals.docker).toBe(DEFAULT_POLLING_INTERVALS.docker);
+      expect(merged.pollingIntervals.distros).toBe(15000);
+      expect(merged.pollingIntervals.health).toBe(20000);
+    });
+
+    it("survives a missing payload", () => {
+      expect(mergeSettings(null).pollingIntervals).toEqual(DEFAULT_POLLING_INTERVALS);
     });
   });
 });
