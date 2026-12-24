@@ -7,7 +7,7 @@ use wsl_core::decode_wsl_output;
 
 use super::{CommandOutput, WslCommandExecutor};
 use crate::settings::{get_executable_paths, get_timeout_config};
-use crate::utils::wsl_command;
+use crate::utils::{redact_argv_for_log, redact_secrets_for_log, wsl_command};
 use crate::wsl::executor::supports_distribution_id;
 use crate::wsl::types::{WslError, WslPreflightStatus};
 
@@ -35,18 +35,9 @@ fn extract_wsl_version(output: &str) -> Option<String> {
     None
 }
 
-/// Redact secrets from a command argument before it is logged. Sudo custom
-/// actions are built as `echo <password> | sudo -S bash -c <cmd>`; the password
-/// must never reach the log (GH #150) — with Debug Logging enabled the log
-/// persists on disk and users attach it to bug reports.
-fn redact_secrets_for_log(arg: &str) -> String {
-    if let (Some(echo_pos), Some(sudo_pos)) = (arg.find("echo "), arg.find(" | sudo -S")) {
-        if echo_pos + "echo ".len() <= sudo_pos {
-            return format!("{}echo '***'{}", &arg[..echo_pos], &arg[sudo_pos..]);
-        }
-    }
-    arg.to_string()
-}
+/// Secret masking for the debug log lives in `crate::utils`
+/// (`redact_secrets_for_log`, `redact_argv_for_log`) so the Docker create path
+/// and the command logger cannot drift apart.
 
 fn with_distro_ip_fallback<F>(
     system_result: Result<CommandOutput, WslError>,
@@ -202,11 +193,11 @@ impl RealWslExecutor {
         let deadline = command_timeout(args, timeout);
         debug!(
             "Executing WSL command: {:?}",
-            args.iter().map(|a| redact_secrets_for_log(a)).collect::<Vec<_>>()
+            redact_argv_for_log(args)
         );
 
         let paths = get_executable_paths();
-        let mut child = wsl_command(&paths.wsl)
+        let child = wsl_command(&paths.wsl)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -215,7 +206,63 @@ impl RealWslExecutor {
                 error!("Failed to spawn WSL command: {}", e);
                 WslError::CommandFailed(e.to_string())
             })?;
+        Self::collect_output(child, deadline, timeout)
+    }
 
+    /// Same as `execute_with_timeout`, but the child's stdin is piped and fed
+    /// `input` on a helper thread (so a large payload cannot deadlock against
+    /// the stdout/stderr drains). The writer half is dropped afterwards, which
+    /// makes the child see EOF.
+    fn execute_with_stdin(
+        &self,
+        args: &[&str],
+        input: &[u8],
+        timeout: Duration,
+    ) -> Result<CommandOutput, WslError> {
+        let deadline = command_timeout(args, timeout);
+        debug!(
+            "Executing WSL command with stdin: {:?}",
+            redact_argv_for_log(args)
+        );
+
+        let paths = get_executable_paths();
+        let mut child = wsl_command(&paths.wsl)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                error!("Failed to spawn WSL command: {}", e);
+                WslError::CommandFailed(e.to_string())
+            })?;
+        if let Some(mut stdin) = child.stdin.take() {
+            if input.is_empty() {
+                // Closing the writer here is what gives the child EOF. A helper
+                // thread only matters for a payload large enough to fill the pipe
+                // buffer while the output drains, and `exec_program_with_stdin` is
+                // most often called with no input at all.
+                drop(stdin);
+            } else {
+                let data = input.to_vec();
+                std::thread::spawn(move || {
+                    use std::io::Write;
+                    let _ = stdin.write_all(&data);
+                    let _ = stdin.flush();
+                });
+            }
+        }
+        Self::collect_output(child, deadline, timeout)
+    }
+
+    /// Drain both pipes on helper threads and wait for the child, killing it
+    /// when the deadline passes. Shared by every spawn path so the pipe-drain
+    /// and timeout rules stay in one place.
+    fn collect_output(
+        mut child: std::process::Child,
+        deadline: Option<Duration>,
+        timeout: Duration,
+    ) -> Result<CommandOutput, WslError> {
         // Drain stdout and stderr in background threads to prevent pipe buffer
         // deadlock: if the child writes more than the OS pipe buffer (~4 KB) and
         // the parent is not reading, the child blocks indefinitely and never exits.
@@ -543,6 +590,62 @@ impl WslCommandExecutor for RealWslExecutor {
             Some(guid) => self.execute(&["--distribution-id", guid, "-u", "root", "--", "sh", "-c", command]),
             None => self.execute(&["-d", distro, "-u", "root", "--", "sh", "-c", command]),
         }
+    }
+
+    fn exec_program(
+        &self,
+        distro: &str,
+        id: Option<&str>,
+        program: &str,
+        args: &[&str],
+    ) -> Result<CommandOutput, WslError> {
+        // `-e` / `--exec` skips the distro's default shell. Note that `--` does
+        // NOT: `wsl -d X -- echo 'A;B'` runs `echo` through bash and splits on
+        // the semicolon. Every argument is passed as its own argv element.
+        // execute() applies the configured default timeout.
+        match id.filter(|_| supports_distribution_id()) {
+            Some(guid) => {
+                let mut argv: Vec<&str> = vec!["--distribution-id", guid, "--exec", program];
+                argv.extend_from_slice(args);
+                self.execute(&argv)
+            }
+            None => {
+                let mut argv: Vec<&str> = vec!["-d", distro, "--exec", program];
+                argv.extend_from_slice(args);
+                self.execute(&argv)
+            }
+        }
+    }
+
+    fn exec_program_with_stdin(
+        &self,
+        distro: &str,
+        id: Option<&str>,
+        program: &str,
+        args: &[&str],
+        stdin: &[u8],
+        as_root: bool,
+        timeout_secs: u64,
+    ) -> Result<CommandOutput, WslError> {
+        let mut argv: Vec<&str> = Vec::with_capacity(args.len() + 8);
+        match id.filter(|_| supports_distribution_id()) {
+            Some(guid) => {
+                argv.push("--distribution-id");
+                argv.push(guid);
+            }
+            None => {
+                argv.push("-d");
+                argv.push(distro);
+            }
+        }
+        if as_root {
+            argv.push("-u");
+            argv.push("root");
+        }
+        argv.push("--exec");
+        argv.push(program);
+        argv.extend_from_slice(args);
+        self.execute_with_stdin(&argv, stdin, Duration::from_secs(timeout_secs))
     }
 
     fn exec_with_timeout(&self, distro: &str, id: Option<&str>, command: &str, timeout_secs: u64) -> Result<CommandOutput, WslError> {

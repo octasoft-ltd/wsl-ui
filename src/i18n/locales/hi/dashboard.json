@@ -27,6 +27,8 @@
     "launch": "लॉन्च करें",
     "openTerminal": "टर्मिनल खोलें",
     "openRdp": "रिमोट डेस्कटॉप खोलें",
+    "terminalShort": "टर्मिनल",
+    "rdpShort": "आरडीपी",
     "quickActions": "त्वरित कार्य",
     "deleteDistro": "डिस्ट्रिब्यूशन हटाएं",
     "ipTooltip": "IP पता कॉपी करने के लिए क्लिक करें"

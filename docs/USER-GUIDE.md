@@ -9,6 +9,7 @@ A complete guide to managing your WSL distributions with WSL UI.
 - [Managing Distributions](#managing-distributions)
 - [Quick Actions](#quick-actions)
 - [Remote Desktop (xrdp)](#remote-desktop-xrdp)
+- [Docker Containers](#docker-containers)
 - [GPU Status & NVIDIA Containers](#gpu-status--nvidia-containers)
 - [Installing New Distributions](#installing-new-distributions)
 - [Linux Desktop Setup Scripts](#linux-desktop-setup-scripts)
@@ -149,6 +150,33 @@ If you click Remote Desktop on a distro where xrdp can't be found, you'll see a 
 ### Multi-distro port conflicts
 
 All WSL2 distributions share localhost, so each distro that runs xrdp needs its own port. The bundled setup scripts auto-shift to the next free port (3391, 3392, …) when 3390 is already in use. See [Issue #10](TROUBLESHOOTING.md) in the troubleshooting guide for how to assign per-distro ports manually.
+
+---
+
+## Docker Containers
+
+Every running distribution has a **Docker** button on its card. It opens a separate Docker window for that distribution: engine status, containers, images, volumes and networks, with start / stop / restart / resume / remove, log viewing and prune actions. **New container** builds a `docker run` from a form — ports, volumes, environment, labels, network, restart policy and command — and shows the exact command it will run before anything is executed. The **Stacks** tab edits Compose files, and the **Engine** tab reads and writes `/etc/docker/daemon.json`.
+
+### How the engine is reached
+
+- The app runs commands through `wsl.exe` inside the selected distribution and talks to that distribution's own Docker Engine over its local Unix socket (`/var/run/docker.sock`). There is no network connection, no background client and no password.
+- One refresh is one `sh -c` invocation — engine info plus all four resource lists — so the WSL startup cost is paid once. When `curl` is available and nothing overrides the Docker context, the lists are read straight from the Engine HTTP API; otherwise the app falls back to the `docker` CLI automatically.
+- Live CPU/memory comes from a single long-running `docker stats` stream per distribution, active only while the Containers tab is shown, the window is visible and something is running.
+- If a single list cannot be read, the rest of the page still shows and a warning names the list that failed.
+- A Compose stack is the file `~/.wsl-ui/compose/<project>/docker-compose.yaml`. It is listed as soon as it is saved — captioned **Saved, not started yet** until it has containers — and **Save** validates a temporary copy with `docker compose config` before replacing the file, so a rejected edit cannot break a working stack.
+- The stack editor opens as a **form**: image, restart policy, command, port mappings, mounts, environment variables and networks for each service, plus the file's named volumes and networks. Only what you edit is rewritten, so your comments and everything the form does not list — `build`, `deploy`, `healthcheck`, `depends_on` — come back unchanged, and each service card names the fields it left alone. **YAML** beside it is the plain file editor; it is also what you get when the file does not parse, so a broken file is never edited through a view that misreads it.
+- New stacks come from built-in templates, whose published ports bind to `127.0.0.1` and whose passwords are placeholders. Reach a service from the LAN by editing the mapping deliberately, after changing the password.
+
+- The Docker window refreshes on the interval set in **Settings → Auto-Refresh** (the *Docker Window* entry). It is quicker while containers are running and much slower when the engine cannot be reached; turning Auto-Refresh off stops polling but still refreshes on focus and after anything you do in the window. Disk usage is read on its own and refreshed at half that rate — `docker system df` reads every layer — and `daemon.json` is never re-read under you, because you may be editing it.
+### Requirements
+
+- Docker Engine installed inside the distribution. Docker Desktop counts only for distributions where its WSL integration is enabled.
+- The daemon running — in a fresh distribution start it yourself (`sudo systemctl start docker`), because WSL does not start services at boot.
+- Your WSL user must be able to read and write the socket, normally by being a member of the `docker` group.
+
+### When Docker is not available
+
+The window then says why — Docker is not installed, the daemon is not running, or the socket denied access — and shows the matching commands with a **Copy** button, an **Open terminal in <distro>** button and a link to the Docker installation docs. Below that, the **daemon.json** editor and the saved Compose stacks stay open: fixing an engine that will not start usually means reading its configuration or restarting it, and hiding those tools behind a working engine would be backwards. The app never runs `sudo` and never handles a password: socket access is a file permission, and privileged file writes go through `wsl -d <distro> -u root` on the distribution's own account. See [Issue #35](TROUBLESHOOTING.md) for the full walkthrough, [Issue #37](TROUBLESHOOTING.md) for Compose files, and **Help → Docker** inside the app.
 
 ---
 

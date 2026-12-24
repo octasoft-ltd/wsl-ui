@@ -27,6 +27,8 @@
     "launch": "Iniciar",
     "openTerminal": "Abrir terminal",
     "openRdp": "Abrir Área de Trabalho Remota",
+    "terminalShort": "Terminal",
+    "rdpShort": "RDP",
     "quickActions": "Ações rápidas",
     "deleteDistro": "Excluir distribuição",
     "ipTooltip": "Clique para copiar o endereço IP"

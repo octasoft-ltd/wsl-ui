@@ -12,6 +12,7 @@ import installEn from "../i18n/locales/en/install.json";
 import errorsEn from "../i18n/locales/en/errors.json";
 import helpEn from "../i18n/locales/en/help.json";
 import statusbarEn from "../i18n/locales/en/statusbar.json";
+import dockerEn from "../i18n/locales/en/docker.json";
 
 const translations: Record<string, Record<string, unknown>> = {
   common: commonEn,
@@ -24,6 +25,7 @@ const translations: Record<string, Record<string, unknown>> = {
   errors: errorsEn,
   help: helpEn,
   statusbar: statusbarEn,
+  docker: dockerEn,
 };
 
 function getNestedValue(obj: unknown, path: string): string | undefined {
@@ -124,6 +126,7 @@ vi.mock("../i18n", () => ({
     changeLanguage: vi.fn(),
   },
   loadLanguage: vi.fn().mockResolvedValue(undefined),
+  applyLanguage: vi.fn().mockResolvedValue("en"),
   resolveLanguage: vi.fn().mockReturnValue("en"),
   supportedLanguages: [
     { code: "en", name: "English", nativeName: "English" },

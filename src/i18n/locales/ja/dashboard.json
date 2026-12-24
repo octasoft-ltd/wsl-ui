@@ -27,6 +27,8 @@
     "launch": "起動",
     "openTerminal": "ターミナルを開く",
     "openRdp": "リモートデスクトップを開く",
+    "terminalShort": "ターミナル",
+    "rdpShort": "RDP",
     "quickActions": "クイックアクション",
     "deleteDistro": "ディストリビューションを削除",
     "ipTooltip": "クリックして IP アドレスをコピー"

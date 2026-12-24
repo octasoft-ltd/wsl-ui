@@ -127,12 +127,22 @@ export function PollingSettings() {
               disabled={!settings.pollingEnabled}
               testId="polling-interval-health"
             />
+
+            <SettingSelect
+              label={t('polling.docker')}
+              description={t('polling.dockerDesc')}
+              value={settings.pollingIntervals.docker}
+              options={intervalOptions}
+              onChange={(v) => handleIntervalChange("docker", v as number)}
+              disabled={!settings.pollingEnabled}
+              testId="polling-interval-docker"
+            />
           </div>
 
           {/* Current Status */}
           <div className="mt-6 pt-6 border-t border-theme-border-secondary/50">
             <p className="text-xs text-theme-text-muted mb-3">{t('polling.currentStatus')}</p>
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
               <div className="p-2 bg-theme-bg-tertiary/50 rounded-md">
                 <div className="text-theme-text-secondary">{t('polling.distros')}</div>
                 <div className="text-theme-text-primary font-mono">
@@ -167,6 +177,18 @@ export function PollingSettings() {
                   ) : (
                     `${Math.round(polls.health.currentInterval / 1000)}s`
                   )}
+                </div>
+              </div>
+
+              {/* The Docker window schedules its own refresh (one distribution, its own
+                  webview, paused while hidden), so it has no backoff state to report — the
+                  configured interval is what it is using. */}
+              <div className="p-2 bg-theme-bg-tertiary/50 rounded-md" data-testid="polling-status-docker">
+                <div className="text-theme-text-secondary">{t('polling.docker')}</div>
+                <div className="text-theme-text-primary font-mono">
+                  {settings.pollingEnabled
+                    ? `${Math.round(settings.pollingIntervals.docker / 1000)}s`
+                    : t('polling.disabled')}
                 </div>
               </div>
             </div>

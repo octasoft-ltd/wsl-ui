@@ -27,6 +27,8 @@
     "launch": "Launch",
     "openTerminal": "Open Terminal",
     "openRdp": "Open Remote Desktop",
+    "terminalShort": "Terminal",
+    "rdpShort": "RDP",
     "quickActions": "Quick Actions",
     "deleteDistro": "Delete distribution",
     "ipTooltip": "Click to copy IP address"

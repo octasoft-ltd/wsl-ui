@@ -130,5 +130,18 @@
     "reportIssue": "Signaler un problème",
     "octasoftWebsite": "Site web Octasoft Ltd",
     "microsoftDocs": "Documentation WSL Microsoft"
+  },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Comment Docker est accessible",
+    "howItWorksText": "Il n’y a aucune connexion réseau, aucun client en arrière-plan et aucun mot de passe. L’application exécute des commandes via wsl.exe dans la distribution sélectionnée et communique avec le Docker Engine propre à cette distribution via son socket Unix local (/var/run/docker.sock). Lorsque curl est disponible, les instantanés lisent directement l’HTTP API du Engine et, sinon, reviennent automatiquement au CLI docker. Le CPU/mémoire en direct provient d’un seul flux docker stats, et les actions exécutent docker start/stop/rm/... avec des tableaux d’arguments, jamais une chaîne shell.",
+    "requirementsTitle": "Prérequis",
+    "requirementsText": "La distribution doit avoir Docker Engine installé (Docker Desktop ne compte que si son intégration WSL fournit le socket), le daemon dockerd doit être en cours d’exécution, et votre utilisateur WSL doit avoir un accès en lecture/écriture au socket — normalement en étant membre du groupe docker.",
+    "noPasswordTitle": "Aucun mot de passe nécessaire",
+    "noPasswordText": "Le contrôle d’accès local de Docker repose sur les permissions de fichier du socket (root:docker, 0660), pas sur un mot de passe. L’application ne demande ni ne stocke jamais de mot de passe et n’exécute jamais sudo. Sans accès au socket, vous obtenez une erreur de permission refusée avec un indice ; si le daemon n’est pas en cours d’exécution, vous obtenez une erreur d’indisponibilité du daemon. Le premier démarrage de dockerd vous incombe et nécessite généralement sudo.",
+    "otherMachinesTitle": "Utilisation sur un autre ordinateur",
+    "otherMachinesText": "Rien n’est lié à cette machine. Tout PC avec WSL 2 et une distribution répondant aux prérequis fonctionne immédiatement ; les distributions minimales sans curl utilisent simplement le CLI path. Rootless Docker ou des paramètres personnalisés DOCKER_HOST, DOCKER_CONTEXT ou de contexte Docker reviennent automatiquement au CLI docker, de sorte que l’application atteint toujours le même moteur que docker lui-même.",
+    "setupTitle": "Préparation initiale (exemple Ubuntu)",
+    "setupText": "À exécuter dans la distribution :"
   }
 }

@@ -1,15 +1,20 @@
-import { useState, memo } from "react";
+import { useState, memo, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Distribution } from "../types/distribution";
 import { formatBytes, INSTALL_SOURCE_COLORS } from "../types/distribution";
 import { useDistroStore } from "../store/distroStore";
 import { useResourceStore } from "../store/resourceStore";
+import { useNotificationStore } from "../store/notificationStore";
+import { dockerService, normalizeDockerError } from "../services/dockerService";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DistroInfoDialog } from "./DistroInfoDialog";
 import { NoRdpDetectedDialog } from "./NoRdpDetectedDialog";
 import { QuickActionsMenu } from "./QuickActionsMenu";
-import { IconButton } from "./ui/Button";
-import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon } from "./icons";
+import { Button, IconButton } from "./ui/Button";
+import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon, ContainerIcon } from "./icons";
+
+/** Orders Docker-button clicks across cards: only the newest one may open a window. */
+let latestDockerOpenRequest = 0;
 
 interface DistroCardProps {
   distro: Distribution;
@@ -18,11 +23,22 @@ interface DistroCardProps {
 
 function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   const { t } = useTranslation("dashboard");
+  const { t: tDocker } = useTranslation("docker");
+  const addNotification = useNotificationStore((s) => s.addNotification);
   const { startDistro, stopDistro, deleteDistro, openTerminal, openRemoteDesktop, actionInProgress, compactingDistro } = useDistroStore();
   const { getDistroResources } = useResourceStore();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
   const [showNoRdpDialog, setShowNoRdpDialog] = useState(false);
+  const [dockerChecking, setDockerChecking] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    // StrictMode runs setup -> cleanup -> setup; restore the flag on setup.
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const isRunning = distro.state === "Running";
   const isCompacting = compactingDistro === distro.name;
@@ -48,6 +64,41 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
     if (!result.success && result.type === "none") {
       // Show the "no RDP detected" dialog
       setShowNoRdpDialog(true);
+    }
+  };
+
+  const handleOpenDocker = async () => {
+    if (dockerChecking) return;
+    if (!isRunning) {
+      addNotification({
+        type: "warning",
+        title: tDocker("card.unavailableTitle", { distro: distro.name }),
+        message: tDocker("card.notRunning", { distro: distro.name }),
+      });
+      return;
+    }
+
+    const requestId = ++latestDockerOpenRequest;
+    setDockerChecking(true);
+    try {
+      // Open the window straight away instead of probing first: the Docker page
+      // reads the engine once for everything (status and lists), so a separate
+      // probe here would double the work. When the engine is unreachable the
+      // page says why — not installed, daemon down, or socket denied — and hands
+      // over the commands, a terminal in that distro and the Docker docs.
+      await dockerService.openWindow(distro.name);
+    } catch (raw) {
+      if (requestId !== latestDockerOpenRequest || !mountedRef.current) return;
+      const error = normalizeDockerError(raw);
+      addNotification({
+        type: "error",
+        title: tDocker("card.unavailableTitle", { distro: distro.name }),
+        message: [tDocker(`errorKind.${error.kind}`), tDocker(`hint.${error.kind}`), error.message]
+          .filter(Boolean)
+          .join(" · "),
+      });
+    } finally {
+      if (mountedRef.current) setDockerChecking(false);
     }
   };
 
@@ -179,7 +230,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
           </div>
         </div>
 
-        {/* Action buttons */}
+        {/* Lifecycle row: start/stop + quick actions + delete */}
         <div className="flex items-center gap-2">
           <button
             onClick={handleToggle}
@@ -204,28 +255,6 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             )}
           </button>
 
-          <IconButton
-            icon={<TerminalWindowIcon size="sm" className="text-amber-500" />}
-            label={t('card.openTerminal')}
-            variant="secondary"
-            colorScheme="amber"
-            className="btn-cyber"
-            onClick={() => openTerminal(distro.name, distro.id)}
-            disabled={isDisabled}
-            data-testid="terminal-button"
-          />
-
-          <IconButton
-            icon={<MonitorIcon size="sm" className="text-blue-500" />}
-            label={t('card.openRdp')}
-            variant="secondary"
-            colorScheme="blue"
-            className="btn-cyber"
-            onClick={handleOpenRemoteDesktop}
-            disabled={isDisabled}
-            data-testid="rdp-button"
-          />
-
           <QuickActionsMenu distro={distro} disabled={isDisabled} />
 
           <IconButton
@@ -237,6 +266,49 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             disabled={isDisabled}
             data-testid="delete-button"
           />
+        </div>
+
+        {/* Shortcuts row: terminal, remote desktop and Docker containers */}
+        <div className="mt-2 flex items-stretch gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="btn-cyber flex-1 min-w-0 justify-center"
+            icon={<TerminalWindowIcon size="sm" className="text-amber-500" />}
+            onClick={() => openTerminal(distro.name, distro.id)}
+            disabled={isDisabled}
+            data-testid="terminal-button"
+            title={t('card.openTerminal')}
+          >
+            <span className="truncate">{t('card.terminalShort')}</span>
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            className="btn-cyber flex-1 min-w-0 justify-center"
+            icon={<MonitorIcon size="sm" className="text-blue-500" />}
+            onClick={handleOpenRemoteDesktop}
+            disabled={isDisabled}
+            data-testid="rdp-button"
+            title={t('card.openRdp')}
+          >
+            <span className="truncate">{t('card.rdpShort')}</span>
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            className="btn-cyber flex-1 min-w-0 justify-center"
+            icon={<ContainerIcon size="sm" className="text-theme-accent-primary" />}
+            onClick={handleOpenDocker}
+            disabled={isDisabled}
+            loading={dockerChecking}
+            data-testid={`docker-button-${distro.name}`}
+            title={tDocker('card.button')}
+          >
+            <span className="truncate">{tDocker('card.button')}</span>
+          </Button>
         </div>
 
       </div>

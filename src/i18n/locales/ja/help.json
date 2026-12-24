@@ -130,5 +130,18 @@
     "reportIssue": "問題を報告",
     "octasoftWebsite": "Octasoft Ltd ウェブサイト",
     "microsoftDocs": "Microsoft WSL ドキュメント"
+  },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Dockerへのアクセス方法",
+    "howItWorksText": "ネットワーク接続、バックグラウンドクライアント、パスワードは一切ありません。アプリは選択したディストリビューション内でwsl.exeを通じてコマンドを実行し、そのディストリビューション独自のDocker EngineとローカルUnixソケット（/var/run/docker.sock）を介して通信します。curlが利用可能な場合、スナップショットはEngine HTTP APIを直接読み取り、そうでない場合は自動的にdocker CLIにフォールバックします。ライブCPU/メモリは単一のdocker statsストリームから取得され、アクションは引数配列を使用してdocker start/stop/rm/...を実行し、シェル文字列は決して使用しません。",
+    "requirementsTitle": "要件",
+    "requirementsText": "ディストリビューションにDocker Engineがインストールされている必要があります（Docker DesktopはWSL統合がソケットを提供する場合のみ対象）。dockerdデーモンが実行中であり、WSLユーザーがソケットへの読み書きアクセス権を持っている必要があります。通常はdockerグループのメンバーであることで付与されます。",
+    "noPasswordTitle": "パスワードは不要",
+    "noPasswordText": "Dockerのローカルアクセス制御はパスワードではなく、ソケットのファイル権限（root:docker、0660）です。アプリはパスワードを要求したり保存したりせず、sudoを実行することもありません。ソケットアクセスがない場合はヒント付きの権限拒否エラーが表示され、デーモンが実行中でない場合はデーモン利用不可エラーが表示されます。初回のdockerdの起動はユーザー自身が行う必要があり、通常はsudoが必要です。",
+    "otherMachinesTitle": "別のコンピューターで使用する",
+    "otherMachinesText": "このマシンに紐付けられているものはありません。WSL 2と要件を満たすディストリビューションがあるPCであれば、すぐに動作します。curlのない最小限のディストリビューションはCLIパスを使用するだけです。Rootless DockerやカスタムのDOCKER_HOST、DOCKER_CONTEXT、Dockerコンテキスト設定は自動的にdocker CLIにフォールバックするため、アプリは常にdocker自体と同じエンジンに到達します。",
+    "setupTitle": "初回準備（Ubuntuの例）",
+    "setupText": "ディストリビューション内で実行:"
   }
 }

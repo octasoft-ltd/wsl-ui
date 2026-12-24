@@ -27,6 +27,8 @@
     "launch": "Avvia",
     "openTerminal": "Apri terminale",
     "openRdp": "Apri desktop remoto",
+    "terminalShort": "Terminale",
+    "rdpShort": "RDP",
     "quickActions": "Azioni rapide",
     "deleteDistro": "Elimina distribuzione",
     "ipTooltip": "Clicca per copiare l'indirizzo IP"

@@ -27,6 +27,8 @@
     "launch": "Uruchom",
     "openTerminal": "Otwórz Terminal",
     "openRdp": "Otwórz Pulpit zdalny",
+    "terminalShort": "Terminal",
+    "rdpShort": "RDP",
     "quickActions": "Szybkie akcje",
     "deleteDistro": "Usuń dystrybucję",
     "ipTooltip": "Kliknij, aby skopiować adres IP"

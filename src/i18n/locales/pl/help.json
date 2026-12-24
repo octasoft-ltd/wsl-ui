@@ -130,5 +130,18 @@
     "reportIssue": "Zgłoś problem",
     "octasoftWebsite": "Strona Octasoft Ltd",
     "microsoftDocs": "Dokumentacja Microsoft WSL"
+  },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Jak uzyskiwany jest dostęp do Docker",
+    "howItWorksText": "Nie ma połączenia sieciowego, klienta w tle ani hasła. Aplikacja uruchamia polecenia przez wsl.exe wewnątrz wybranej dystrybucji i komunikuje się z własnym Docker Engine tej dystrybucji przez jej lokalne gniazdo Unix (/var/run/docker.sock). Gdy curl jest dostępny, migawki odczytują HTTP API Engine bezpośrednio, a w przeciwnym razie automatycznie przechodzą do docker CLI. Bieżące CPU/pamięć pochodzą z jednego strumienia docker stats, a akcje uruchamiają docker start/stop/rm/... z tablicami argumentów, nigdy z ciągiem powłoki.",
+    "requirementsTitle": "Wymagania",
+    "requirementsText": "Dystrybucja musi mieć zainstalowany Docker Engine (Docker Desktop liczy się tylko wtedy, gdy jego integracja z WSL zapewnia gniazdo), demon dockerd musi działać, a użytkownik WSL musi mieć dostęp do odczytu/zapisu do gniazda — zwykle przez członkostwo w grupie docker.",
+    "noPasswordTitle": "Hasło nie jest potrzebne",
+    "noPasswordText": "Lokalna kontrola dostępu w Docker opiera się na uprawnieniach pliku gniazda (root:docker, 0660), a nie na haśle. Aplikacja nigdy nie prosi o hasło ani go nie przechowuje i nigdy nie uruchamia sudo. Bez dostępu do gniazda otrzymasz błąd odmowy dostępu z podpowiedzią; jeśli demon nie działa, otrzymasz błąd niedostępności demona. Pierwsze uruchomienie dockerd zależy od Ciebie i zwykle wymaga sudo.",
+    "otherMachinesTitle": "Korzystanie na innym komputerze",
+    "otherMachinesText": "Nic nie jest powiązane z tym komputerem. Każdy PC z WSL 2 i dystrybucją spełniającą wymagania działa od razu; minimalne dystrybucje bez curl po prostu korzystają z CLI path. Rootless Docker lub niestandardowe ustawienia DOCKER_HOST, DOCKER_CONTEXT lub Docker context automatycznie przechodzą do docker CLI, więc aplikacja zawsze łączy się z tym samym silnikiem co sam docker.",
+    "setupTitle": "Jednorazowe przygotowanie (przykład Ubuntu)",
+    "setupText": "Uruchom wewnątrz dystrybucji:"
   }
 }

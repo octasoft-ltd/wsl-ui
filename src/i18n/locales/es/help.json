@@ -130,5 +130,18 @@
     "reportIssue": "Reportar un problema",
     "octasoftWebsite": "Sitio web de Octasoft Ltd",
     "microsoftDocs": "Documentación de WSL de Microsoft"
+  },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Cómo se accede a Docker",
+    "howItWorksText": "No hay conexión de red, ni cliente en segundo plano, ni contraseña. La aplicación ejecuta comandos mediante wsl.exe dentro de la distribución seleccionada y se comunica con el Docker Engine propio de esa distribución a través de su socket Unix local (/var/run/docker.sock). Cuando curl está disponible, las instantáneas leen directamente la HTTP API de Engine y, de lo contrario, recurren automáticamente al docker CLI. La CPU/memoria en vivo proviene de un único flujo de docker stats, y las acciones ejecutan docker start/stop/rm/... con matrices de argumentos, nunca con una cadena de shell.",
+    "requirementsTitle": "Requisitos",
+    "requirementsText": "La distribución debe tener Docker Engine instalado (Docker Desktop solo cuenta si su integración con WSL proporciona el socket), el demonio dockerd debe estar en ejecución y tu usuario de WSL debe tener acceso de lectura/escritura al socket; normalmente, por pertenecer al grupo docker.",
+    "noPasswordTitle": "No se necesita contraseña",
+    "noPasswordText": "El control de acceso local de Docker son los permisos de archivo del socket (root:docker, 0660), no una contraseña. La aplicación nunca pide ni almacena una contraseña y nunca ejecuta sudo. Sin acceso al socket obtendrás un error de permiso denegado con una sugerencia; si el demonio no está en ejecución, obtendrás un error de demonio no disponible. Iniciar dockerd por primera vez depende de ti y normalmente requiere sudo.",
+    "otherMachinesTitle": "Usarlo en otra computadora",
+    "otherMachinesText": "Nada está vinculado a esta máquina. Cualquier PC con WSL 2 y una distribución que cumpla los requisitos funciona sin configuración adicional; las distribuciones mínimas sin curl simplemente usan el CLI path. Rootless Docker o configuraciones personalizadas de DOCKER_HOST, DOCKER_CONTEXT o del contexto de Docker recurren automáticamente al docker CLI, por lo que la aplicación siempre llega al mismo motor que docker.",
+    "setupTitle": "Preparación única (ejemplo con Ubuntu)",
+    "setupText": "Ejecuta dentro de la distribución:"
   }
 }
