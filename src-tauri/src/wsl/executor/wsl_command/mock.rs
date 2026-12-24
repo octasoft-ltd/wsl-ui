@@ -65,6 +65,20 @@ pub struct MockState {
     pub error_config: ErrorConfig,
     pub force_kill_config: ForceKillConfig,
     pub update_result: MockUpdateResult,
+    /// Every `exec_program` / `exec_program_with_stdin` call, in order. The
+    /// delegating mock used to drop `as_root` and `stdin`, which made an
+    /// assertion like "the password never reached argv" pass vacuously.
+    pub program_calls: Vec<MockProgramCall>,
+}
+
+/// One recorded program invocation, as the caller actually specified it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockProgramCall {
+    pub distro: String,
+    pub program: String,
+    pub args: Vec<String>,
+    pub as_root: bool,
+    pub stdin: Vec<u8>,
 }
 
 impl Default for MockState {
@@ -124,6 +138,7 @@ impl Default for MockState {
             error_config: ErrorConfig::default(),
             force_kill_config: ForceKillConfig::default(),
             update_result: MockUpdateResult::default(),
+            program_calls: Vec::new(),
         }
     }
 }
@@ -181,6 +196,54 @@ impl MockWslExecutor {
     pub fn was_force_used(&self) -> bool {
         let state = self.state.lock().unwrap();
         state.force_kill_config.force_was_used
+    }
+
+    /// Recorded `exec_program` / `exec_program_with_stdin` calls, oldest first.
+    pub fn program_calls(&self) -> Vec<MockProgramCall> {
+        self.state.lock().unwrap().program_calls.clone()
+    }
+
+    /// The last recorded call, if any.
+    pub fn last_program_call(&self) -> Option<MockProgramCall> {
+        self.state.lock().unwrap().program_calls.last().cloned()
+    }
+
+    fn record_program_call(&self, call: MockProgramCall) {
+        self.state.lock().unwrap().program_calls.push(call);
+    }
+
+    /// The scripted reply for a program call. Recording happens in the trait
+    /// methods, so that delegating here cannot log one call twice.
+    fn exec_program_body(
+        &self,
+        distro: &str,
+        program: &str,
+        args: &[&str],
+    ) -> Result<CommandOutput, WslError> {
+        self.simulate_delay(80);
+
+        let state = self.state.lock().unwrap();
+        if !state.distributions.iter().any(|d| d.name == distro) {
+            return Ok(CommandOutput {
+                stdout: String::new(),
+                stderr: "There is no distribution with the supplied name.\n".to_string(),
+                success: false,
+            });
+        }
+
+        if program == "docker" && args.first() == Some(&"info") {
+            return Ok(CommandOutput {
+                stdout: r#"{"ServerVersion":"27.5.1"}"#.to_string(),
+                stderr: String::new(),
+                success: true,
+            });
+        }
+
+        Ok(CommandOutput {
+            stdout: String::new(),
+            stderr: format!("{}: not available in mock mode\n", program),
+            success: false,
+        })
     }
 
     /// Check if a distribution exists
@@ -825,6 +888,27 @@ Default Version: 2
         })
     }
 
+    fn exec_program(
+        &self,
+        distro: &str,
+        id: Option<&str>,
+        program: &str,
+        args: &[&str],
+    ) -> Result<CommandOutput, WslError> {
+        debug!(
+            "Mock: exec_program distro='{}' id={:?} program='{}' args={:?}",
+            distro, id, program, args
+        );
+        self.record_program_call(MockProgramCall {
+            distro: distro.to_string(),
+            program: program.to_string(),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+            as_root: false,
+            stdin: Vec::new(),
+        });
+        self.exec_program_body(distro, program, args)
+    }
+
     fn exec_with_timeout(&self, distro: &str, id: Option<&str>, command: &str, _timeout_secs: u64) -> Result<CommandOutput, WslError> {
         // Just delegate to exec for mock - timeout doesn't matter in tests
         self.exec(distro, id, command)
@@ -834,6 +918,33 @@ Default Version: 2
         // Just delegate to exec for mock - user doesn't matter in tests
         debug!("Mock: exec_as_root distro='{}' id={:?} command='{}'", distro, id, command);
         self.exec(distro, id, command)
+    }
+
+    fn exec_program_with_stdin(
+        &self,
+        distro: &str,
+        id: Option<&str>,
+        program: &str,
+        args: &[&str],
+        stdin: &[u8],
+        as_root: bool,
+        _timeout_secs: u64,
+    ) -> Result<CommandOutput, WslError> {
+        debug!(
+            "Mock: exec_program_with_stdin distro='{}' id={:?} program='{}' args={:?} as_root={} stdin_len={}",
+            distro, id, program, args, as_root, stdin.len()
+        );
+        // Record the call as specified — a test asserting that `docker login`
+        // keeps its password off argv, or that a root write asked for `-u root`,
+        // has to see the real parameters, not the ones the delegation dropped.
+        self.record_program_call(MockProgramCall {
+            distro: distro.to_string(),
+            program: program.to_string(),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+            as_root,
+            stdin: stdin.to_vec(),
+        });
+        self.exec_program_body(distro, program, args)
     }
 
     fn get_ip(&self, distro: &str) -> Result<CommandOutput, WslError> {
@@ -923,6 +1034,27 @@ SUPPORT_URL="https://aka.ms/cbl-mariner"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exec_program_calls_keep_the_parameters_a_test_must_see() {
+        let executor = MockWslExecutor::new();
+        let args = ["login", "-u", "me", "--password-stdin"];
+        executor
+            .exec_program_with_stdin("Ubuntu", None, "docker", &args, b"hunter2\n", true, 30)
+            .unwrap();
+
+        let call = executor.last_program_call().expect("recorded call");
+        assert_eq!(call.program, "docker");
+        assert_eq!(call.args, vec!["login", "-u", "me", "--password-stdin"]);
+        // The three facts a security test needs: it ran as root, the secret went to
+        // stdin, and nothing like the secret is in argv.
+        assert!(call.as_root);
+        assert_eq!(call.stdin, b"hunter2\n".to_vec());
+        assert!(!call.args.iter().any(|arg| arg.contains("hunter2")));
+
+        executor.reset();
+        assert!(executor.program_calls().is_empty());
+    }
 
     #[test]
     fn test_list_output_format() {

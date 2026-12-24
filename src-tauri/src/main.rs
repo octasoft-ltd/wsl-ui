@@ -5,6 +5,7 @@ mod actions;
 mod commands;
 mod constants;
 mod distro_catalog;
+mod docker;
 mod download;
 mod error;
 mod metadata;
@@ -434,6 +435,13 @@ fn main() {
         .on_window_event(|window, event| {
             // Handle close based on user preference
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // Only the main window follows the tray / close preference.
+                // Auxiliary windows (Docker) close normally.
+                if window.label() != "main" {
+                    docker::stop_all_streams();
+                    docker::clear_docker_window_target();
+                    return;
+                }
                 let app_settings = settings::get_settings();
                 match app_settings.close_action {
                     settings::CloseAction::Minimize => {
@@ -584,7 +592,47 @@ fn main() {
             // GPU commands
             get_distro_gpu_status,
             check_nvidia_container_toolkit,
+            // Docker commands
+            docker::docker_container_action,
+            docker::docker_container_logs,
+            docker::docker_container_create,
+            docker::docker_container_preview,
+            docker::docker_container_update,
+            docker::docker_container_rename,
+            docker::docker_container_console,
+            docker::docker_snapshot,
+            docker::docker_stats_start,
+            docker::docker_stats_stop,
+            docker::docker_logs_start,
+            docker::docker_logs_stop,
+            docker::docker_remove_image,
+            docker::docker_prune_images,
+            docker::docker_volume_create,
+            docker::docker_remove_volume,
+            docker::docker_prune_volumes,
+            docker::docker_network_create,
+            docker::docker_remove_network,
+            docker::docker_image_pull_start,
+            docker::docker_image_pull_stop,
+            docker::docker_system_df,
+            docker::docker_prune_system,
+            docker::docker_compose_read,
+            docker::docker_compose_save,
+            docker::docker_compose_delete,
+            docker::docker_compose_action,
+            docker::docker_compose_logs_start,
+            docker::docker_engine_config_get,
+            docker::docker_engine_config_save,
+            docker::docker_engine_restart,
+            docker::docker_registry_login,
+            docker::open_docker_window,
+            docker::docker_window_target,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                docker::stop_all_streams();
+            }
+        });
 }

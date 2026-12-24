@@ -58,9 +58,10 @@ pub struct WslConfigPendingStatus {
 #[tauri::command]
 pub async fn list_distributions() -> Result<Vec<Distribution>, String> {
     tokio::task::spawn_blocking(|| {
-        WslService::list_distributions()
+        let distros = WslService::list_distributions()
             .map_err(AppError::from)
-            .map_err(String::from)
+            .map_err(String::from)?;
+        Ok(distros)
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?

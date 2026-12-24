@@ -12,7 +12,8 @@
   "pollingIntervals": {
     "distros": 10000,
     "resources": 5000,
-    "health": 10000
+    "health": 10000,
+    "docker": 30000
   },
   "wslTimeouts": {
     "quickSecs": 10,
