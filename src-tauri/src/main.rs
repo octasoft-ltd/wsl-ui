@@ -7,6 +7,7 @@ mod constants;
 mod distro_catalog;
 mod download;
 mod error;
+mod keepalive;
 mod metadata;
 mod oci;
 mod settings;
@@ -30,6 +31,7 @@ use commands::{
     open_terminal, open_system_terminal, run_action_in_terminal, quick_install_distribution, quit_app, refresh_tray_menu, rename_distribution, resize_distribution, compact_distribution,
     reset_distro_catalog, reset_download_distros, reset_container_images, reset_ms_store_distros, reset_mock_state_cmd, set_mock_error_cmd, clear_mock_errors_cmd, set_stubborn_shutdown_cmd, was_force_shutdown_used_cmd, set_mock_download_cmd, reset_mock_download_cmd, set_mock_update_result_cmd, get_installed_terminals, restart_distribution, save_settings,
     save_wsl_conf, save_wsl_config, set_default_distribution, set_distro_default_user, set_distro_version, set_sparse, shutdown_all, force_kill_wsl, start_distribution,
+    set_keep_alive_distro,
     stop_distribution, force_stop_distribution, update_container_image, update_custom_action, update_download_distro,
     update_ms_store_distro, update_wsl, validate_install_path,
     // Disk Mount commands
@@ -309,6 +311,11 @@ fn main() {
                 log::info!("Debug logging enabled from settings");
             }
 
+            // Keep-alive never starts a stopped distribution: the toggle only
+            // records the preference, and running distributions pick up their
+            // hidden session through the distribution-list reconcile and after
+            // an explicit start.
+
             // Create initial tray menu (skip WSL query to avoid blocking startup)
             let menu = build_tray_menu(app.handle(), true)?;
 
@@ -458,6 +465,7 @@ fn main() {
             quit_app,
             hide_window,
             start_distribution,
+            set_keep_alive_distro,
             stop_distribution,
             force_stop_distribution,
             delete_distribution,
@@ -585,6 +593,11 @@ fn main() {
             get_distro_gpu_status,
             check_nvidia_container_toolkit,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                keepalive::release_all();
+            }
+        });
 }

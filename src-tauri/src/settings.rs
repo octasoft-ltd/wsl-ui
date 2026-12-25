@@ -160,6 +160,9 @@ pub struct AppSettings {
     /// Whether user has completed at least one distro installation
     #[serde(default)]
     pub has_completed_first_install: bool,
+    /// Distributions the user marked "Keep running" on the dashboard
+    #[serde(default)]
+    pub keep_alive_distros: Vec<String>,
 }
 
 /// WSL2 Global Configuration (.wslconfig)
@@ -359,6 +362,21 @@ pub fn save_settings(settings: AppSettings) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+/// Modify the current settings in place under the settings lock, then persist
+/// the result. Use this instead of a read-copy-save sequence so concurrent
+/// updates cannot overwrite each other.
+pub fn mutate_settings<F>(mutate: F) -> Result<AppSettings, String>
+where
+    F: FnOnce(&mut AppSettings),
+{
+    let mut guard = SETTINGS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut next = guard.clone();
+    mutate(&mut next);
+    save_settings_to_file(&next)?;
+    *guard = next.clone();
+    Ok(next)
 }
 
 /// Get the .wslconfig file path

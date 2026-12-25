@@ -8,6 +8,17 @@ import { runStartupAction } from "./startupActions";
 import { useNotificationStore } from "./notificationStore";
 import { parseError, logError, formatError } from "../utils/errors";
 import { logger, info, warn } from "../utils/logger";
+import { reloadSettings } from "./settingsSync";
+
+/** Settings store keeps distro names in the keep-alive list; reload after a
+ * rename/delete so its local copy matches what the backend just saved. */
+async function reloadSettingsAfterNameChange() {
+  try {
+    await reloadSettings();
+  } catch (error) {
+    warn(`[distroStore] Failed to reload settings: ${error}`);
+  }
+}
 
 /** Result of opening remote desktop */
 export type RdpOpenResult = {
@@ -315,6 +326,7 @@ export const useDistroStore = create<DistroStore>((set, get) => ({
       await wslService.deleteDistribution(name);
       // Note: Backend now automatically deletes metadata when distribution is deleted
       await get().fetchDistros();
+      await reloadSettingsAfterNameChange();
     } catch (error) {
       const appError = parseError(error);
       logError(appError, "distroStore.deleteDistro");
@@ -611,6 +623,7 @@ export const useDistroStore = create<DistroStore>((set, get) => ({
         updateShortcut
       );
       await get().fetchDistros();
+      await reloadSettingsAfterNameChange();
       return oldName;
     } catch (error) {
       const appError = parseError(error);

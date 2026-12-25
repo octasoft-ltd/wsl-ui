@@ -25,6 +25,8 @@
   "card": {
     "suspend": "Wstrzymaj",
     "launch": "Uruchom",
+    "keepAlive": "Utrzymuj uruchomioną",
+    "keepAliveTooltip": "Utrzymuje ukrytą sesję WSL dla tej dystrybucji, dopóki WSL UI jest otwarte; zwalniane po jej zatrzymaniu lub zamknięciu aplikacji",
     "openTerminal": "Otwórz Terminal",
     "openRdp": "Otwórz Pulpit zdalny",
     "quickActions": "Szybkie akcje",

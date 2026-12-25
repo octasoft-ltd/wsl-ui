@@ -4,6 +4,10 @@ import type { AppSettings } from "../types/settings";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import { logger, debug, info } from "../utils/logger";
 import { usePreflightStore } from "./preflightStore";
+import { useDistroStore } from "./distroStore";
+import { useNotificationStore } from "./notificationStore";
+import { registerSettingsReloader } from "./settingsSync";
+import i18n from "../i18n";
 
 interface SettingsStore {
   settings: AppSettings;
@@ -12,11 +16,15 @@ interface SettingsStore {
   error: string | null;
   /** True after loadSettings has completed at least once */
   hasLoaded: boolean;
+  /** Distros whose keep-alive toggle request is in flight */
+  keepAlivePending: string[];
 
   // Actions
   loadSettings: () => Promise<void>;
   saveSettings: (settings: AppSettings) => Promise<void>;
   updateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => Promise<void>;
+  /** Toggle "Keep running" for a distribution and persist the choice */
+  setKeepAliveDistro: (name: string, enabled: boolean) => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
@@ -25,6 +33,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   isSaving: false,
   error: null,
   hasLoaded: false,
+  keepAlivePending: [],
 
   loadSettings: async () => {
     debug("[SettingsStore] Loading settings");
@@ -101,6 +110,34 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const newSettings = { ...currentSettings, [key]: value };
     await get().saveSettings(newSettings);
   },
+
+  setKeepAliveDistro: async (name: string, enabled: boolean) => {
+    if (get().keepAlivePending.includes(name)) return;
+    set((state) => ({ keepAlivePending: [...state.keepAlivePending, name] }));
+    debug(`[SettingsStore] Setting keep-alive for ${name}: ${enabled}`);
+    try {
+      const keepAliveDistros = await invoke<string[]>("set_keep_alive_distro", { name, enabled });
+      set((state) => ({
+        settings: { ...state.settings, keepAliveDistros },
+      }));
+      // Refresh so a distribution whose session was just attached (and any
+      // state change) shows up immediately even with automatic polling off.
+      await useDistroStore.getState().fetchDistros();
+    } catch (error) {
+      logger.error(`Failed to set keep-alive for ${name}:`, "SettingsStore", error);
+      const message = error instanceof Error ? error.message : String(error);
+      set({ error: message });
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        title: i18n.t("dashboard:card.keepAlive"),
+        message,
+      });
+    } finally {
+      set((state) => ({
+        keepAlivePending: state.keepAlivePending.filter((n) => n !== name),
+      }));
+    }
+  },
 }));
 
 // Expose store for e2e testing
@@ -108,6 +145,8 @@ if (typeof window !== "undefined") {
   (window as unknown as { __settingsStore: typeof useSettingsStore }).__settingsStore =
     useSettingsStore;
 }
+
+registerSettingsReloader(() => useSettingsStore.getState().loadSettings());
 
 
 

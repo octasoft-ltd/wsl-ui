@@ -25,6 +25,8 @@
   "card": {
     "suspend": "Sospendi",
     "launch": "Avvia",
+    "keepAlive": "Mantieni in esecuzione",
+    "keepAliveTooltip": "Mantiene una sessione WSL nascosta per questa distribuzione finché WSL UI è aperto; rilasciata interrompendola o chiudendo l'app",
     "openTerminal": "Apri terminale",
     "openRdp": "Apri desktop remoto",
     "quickActions": "Azioni rapide",
