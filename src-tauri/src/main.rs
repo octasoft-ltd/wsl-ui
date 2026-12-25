@@ -311,18 +311,10 @@ fn main() {
                 log::info!("Debug logging enabled from settings");
             }
 
-            // Start distros the user marked "Keep running"; start_distribution
-            // holds a keep-alive session for each of them.
-            let keep_alive = app_settings.keep_alive_distros.clone();
-            if !keep_alive.is_empty() {
-                std::thread::spawn(move || {
-                    for name in keep_alive {
-                        if let Err(e) = WslService::start_distribution(&name, None) {
-                            log::warn!("Could not keep '{}' running: {}", name, e);
-                        }
-                    }
-                });
-            }
+            // Keep-alive never starts a stopped distribution: the toggle only
+            // records the preference, and running distributions pick up their
+            // hidden session through the distribution-list reconcile and after
+            // an explicit start.
 
             // Create initial tray menu (skip WSL query to avoid blocking startup)
             let menu = build_tray_menu(app.handle(), true)?;

@@ -120,8 +120,8 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       set((state) => ({
         settings: { ...state.settings, keepAliveDistros },
       }));
-      // Enabling can start a stopped distro; refresh so its card shows Running
-      // immediately, including when automatic polling is disabled.
+      // Refresh so a distribution whose session was just attached (and any
+      // state change) shows up immediately even with automatic polling off.
       await useDistroStore.getState().fetchDistros();
     } catch (error) {
       logger.error(`Failed to set keep-alive for ${name}:`, "SettingsStore", error);

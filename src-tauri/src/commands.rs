@@ -148,8 +148,9 @@ pub async fn stop_distribution(name: String) -> Result<(), String> {
 
 /// Toggle "Keep running" for a distribution and persist the choice.
 ///
-/// Enabling starts the distribution if necessary and holds a hidden session;
-/// disabling releases the session. Returns the updated keep-alive list.
+/// Enabling records the preference and holds a hidden session when the
+/// distribution is already running; it never starts a stopped distribution.
+/// Disabling releases the session. Returns the updated keep-alive list.
 #[tauri::command]
 pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<String>, String> {
     validate_distro_name(&name).map_err(|e| e.to_string())?;
@@ -169,14 +170,14 @@ pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<St
                     .into_iter()
                     .find(|d| d.name.eq_ignore_ascii_case(&name))
                     .ok_or_else(|| format!("Distribution '{}' not found", name))?;
-                if distro.state != DistroState::Running {
-                    WslService::start_distribution(&name, distro.id.as_deref())
-                        .map_err(AppError::from)
-                        .map_err(String::from)?;
+                // Hold explicitly only when it is already running: a failed
+                // hold must not report success. A stopped distribution keeps
+                // just the preference and picks up its session from the list
+                // reconcile once the user starts it.
+                if distro.state == DistroState::Running {
+                    crate::keepalive::keep_alive(&name, distro.id.as_deref(), epoch)?;
                 }
-                // Hold explicitly: start_distribution treats a failed hold as
-                // best-effort, and this toggle must not report success without one.
-                crate::keepalive::keep_alive(&name, distro.id.as_deref(), epoch)
+                Ok(())
             })();
             if let Err(err) = result {
                 // Undo only this distro's entry; concurrent changes stay intact.
