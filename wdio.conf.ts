@@ -6,6 +6,7 @@ import { spawn, spawnSync, type ChildProcess } from "child_process";
 import video from "wdio-video-reporter";
 import { Key, SevereServiceError } from "webdriverio";
 import { assertDriverPortFree, getWebViewRuntimeVersion } from "./scripts/webview-runtime";
+import { switchToMainWindow, waitForAppReady } from "./src/test/e2e/utils";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -478,8 +479,9 @@ export const config: WebdriverIO.Config = {
       }
     }, { attachToElement: true });
 
-    // Wait for the app to be ready
-    await browser.pause(2000);
+    // A WebDriver session may start before the main document or stores exist.
+    await switchToMainWindow();
+    await waitForAppReady();
   },
 
   /**

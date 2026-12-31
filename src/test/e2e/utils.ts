@@ -747,15 +747,19 @@ export async function waitForQuickActionsClosed(distroName: string, timeout = 30
 }
 
 async function switchToWindowByTitle(expectedTitle: string): Promise<void> {
-  const windowHandles = await browser.getWindowHandles();
-  for (const windowHandle of windowHandles) {
-    await browser.switchToWindow(windowHandle);
-    const windowTitle = await browser.getTitle().catch(() => "");
-    if (windowTitle === expectedTitle) {
-      return;
+  // EdgeDriver can expose a blank WebView before it navigates. Re-enumerate
+  // handles because the popup may also be created during this wait.
+  await browser.waitUntil(async () => {
+    for (const handle of await browser.getWindowHandles()) {
+      await browser.switchToWindow(handle);
+      if (await browser.getTitle() === expectedTitle) return true;
     }
-  }
-  throw new Error(`Unable to find WebView window titled '${expectedTitle}'`);
+    return false;
+  }, {
+    timeout: 10000,
+    interval: 100,
+    timeoutMsg: `Unable to find WebView window titled '${expectedTitle}'`,
+  });
 }
 
 /**
