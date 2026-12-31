@@ -17,7 +17,7 @@ const FILES = [
   'statusbar.json',
 ];
 
-const NON_EN_LOCALES = ['ar', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'tr', 'zh-CN', 'zh-TW'];
+const { NON_EN_LOCALES, schemaForLocale } = require('./i18n-schema.cjs');
 
 /**
  * Collect all leaf key paths from a nested object.
@@ -145,7 +145,7 @@ for (const locale of NON_EN_LOCALES) {
       console.log(`  [NEW] ${locale}/${file} does not exist, creating it.`);
     }
 
-    const { result, added, removed } = syncObject(enObj, localeObj);
+    const { result, added, removed } = syncObject(schemaForLocale(enObj, locale), localeObj);
 
     // Track stats
     if (added.length > 0 || removed.length > 0) {

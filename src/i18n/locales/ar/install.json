@@ -28,6 +28,8 @@
   },
   "loading": "جارٍ تحميل التوزيعات المتاحة...",
   "empty": "لا توجد توزيعات متاحة",
+  "catalogLoadFailed": "تعذّر تحميل دليل التوزيعات",
+  "catalogRetryHint": "تحقق من اتصال الشبكة ومصادر التوزيعات المفعّلة، ثم أعد المحاولة. يمكنك أيضًا تشغيل ‎wsl --list --online‎ في PowerShell للتحقق من دليل WSL.",
   "install": "تثبيت",
   "useUrl": "استخدام URL",
   "useImage": "استخدام صورة",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "URL مخصص",
-    "description": "أدخل رابطاً مباشراً لأرشيف rootfs"
+    "description": "أدخل رابطاً مباشراً لأرشيف rootfs",
+    "invalid": "«{{url}}» ليس عنوان URL صالحًا. أدخل رابط ‎http(s)‎ كاملًا لأرشيف tar يحتوي على rootfs."
   },
   "customImage": {
     "label": "صورة مخصصة",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" مثبّت بالفعل",
   "progress": {
-    "installingStore": "جارٍ التثبيت من Microsoft Store...",
+    "installingWsl": "جارٍ التنزيل والتثبيت باستخدام WSL…",
+    "nativeInstallDetails": "الوقت المنقضي: {{elapsed}}. لا تعرض هذه النافذة تقدّم التنزيل عبر WSL. قد يستغرق تنزيل الصور الكبيرة عدة دقائق.",
     "success": "تم التثبيت بنجاح!",
     "downloading": "جارٍ التنزيل: {{percent}}% ({{downloaded}} / {{total}})",
     "importing": "جارٍ الاستيراد إلى WSL...",
@@ -64,6 +68,10 @@
   "catalogLoadError": "فشل تحميل الكتالوج",
   "catalogNoMatch": "لا توجد توزيعات تطابق \"{{query}}\"",
   "catalogVersionCount_one": "{{count}} إصدار متاح",
+  "catalogVersionCount_zero": "{{count}} إصدار متاح",
+  "catalogVersionCount_two": "إصداران متاحان ({{count}})",
+  "catalogVersionCount_few": "{{count}} إصدارات متاحة",
+  "catalogVersionCount_many": "{{count}} إصدارًا متاحًا",
   "catalogVersionCount_other": "{{count}} إصدارات متاحة",
   "catalogCacheInfo": "تم تخزين الكتالوج مؤقتاً {{date}} في {{time}}",
   "errorNoDistro": "يرجى اختيار توزيعة",

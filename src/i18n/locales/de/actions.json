@@ -18,6 +18,8 @@
     "user": "Standardbenutzer festlegen...",
     "rename": "Umbenennen...",
     "sparse": "Sparse-Modus",
+    "sparseEnable": "Sparse-Modus aktivieren",
+    "sparseDisable": "Sparse-Modus deaktivieren",
     "version": "WSL-Version festlegen"
   },
   "customActions": {
@@ -75,10 +77,10 @@
     "runOnStartup": "Beim Start ausführen",
     "runOnStartupDesc": "Ausführen, wenn eine passende Distribution startet",
     "confirmBeforeRun": "Vor dem Ausführen bestätigen",
-    "runInTerminal": "Im Terminal ausführen",
-    "runInTerminalDesc": "Befehl in einem sichtbaren Terminalfenster ausführen",
     "showOutput": "Ausgabe anzeigen",
     "showOutputDesc": "Befehlsausgabe in einem Dialog anzeigen",
+    "runInTerminal": "Im Terminal ausführen",
+    "runInTerminalDesc": "Befehl in einem sichtbaren Terminalfenster ausführen",
     "target": "Ziel-Distributionen",
     "targetAll": "Alle Distributionen",
     "targetSpecific": "Bestimmte Distributionen",

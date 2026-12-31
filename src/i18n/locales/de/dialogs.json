@@ -240,6 +240,7 @@
     "wholeDisk": "Gesamte Festplatte",
     "mountNameLabel": "Einbindungsname (optional)",
     "mountPointHint": "Einhängepunkt wird /mnt/wsl/{{name}} sein",
+    "mountPointAutomaticHint": "Für einen eindeutigen Einhängenamen unter /mnt/wsl/ leer lassen.",
     "filesystemLabel": "Dateisystemtyp",
     "advancedOptions": "Erweiterte Optionen",
     "mountOptionsLabel": "Einbindungsoptionen",

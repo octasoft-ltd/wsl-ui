@@ -18,6 +18,8 @@
     "user": "Ustaw domyślnego użytkownika...",
     "rename": "Zmień nazwę...",
     "sparse": "Tryb rzadki",
+    "sparseEnable": "Włącz tryb pliku rozrzedzonego",
+    "sparseDisable": "Wyłącz tryb pliku rozrzedzonego",
     "version": "Ustaw wersję WSL"
   },
   "customActions": {
@@ -47,6 +49,8 @@
     "all": "Wszystkie dystrybucje",
     "pattern": "Wzorzec: {{pattern}}",
     "count_one": "{{count}} dystrybucja",
+    "count_few": "{{count}} dystrybucje",
+    "count_many": "{{count}} dystrybucji",
     "count_other": "{{count}} dystrybucji"
   },
   "sparseChanged": "Tryb rzadki zmieniony",

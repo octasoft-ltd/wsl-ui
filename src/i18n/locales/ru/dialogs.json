@@ -240,6 +240,7 @@
     "wholeDisk": "Весь диск",
     "mountNameLabel": "Имя точки монтирования (необязательно)",
     "mountPointHint": "Точка монтирования: /mnt/wsl/{{name}}",
+    "mountPointAutomaticHint": "Оставьте поле пустым, чтобы использовать уникальное имя точки монтирования в /mnt/wsl/.",
     "filesystemLabel": "Тип файловой системы",
     "advancedOptions": "Дополнительные параметры",
     "mountOptionsLabel": "Параметры монтирования",

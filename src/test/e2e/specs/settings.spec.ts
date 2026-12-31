@@ -43,6 +43,27 @@ describe("Settings Page", () => {
   }
 
   describe("Navigation", () => {
+    it("switches to Ukrainian and keeps it across a reload", async () => {
+      const language = 'input[name="language"]';
+      await actions.goToSettings();
+      const original = await $(language + ":checked").getValue();
+      try {
+        await $(language + '[value="uk"]').click();
+        await expect($("h1")).toHaveText("Налаштування");
+        await waitForSettingsSaved();
+        await safeRefresh();
+        await waitForAppReady();
+        await expect($(selectors.settingsButton)).toHaveAttribute("title", "Налаштування");
+        await actions.goToSettings();
+        await expect($(language + '[value="uk"]')).toBeSelected();
+      } finally {
+        if (await $(selectors.settingsButton).isDisplayed()) await actions.goToSettings();
+        await $(language + '[value="' + original + '"]').click();
+        await waitForSettingsSaved();
+        await actions.goBackFromSettings();
+      }
+    });
+
     it("should have settings button in header", async () => {
       const settingsButton = await $(selectors.settingsButton);
       await expect(settingsButton).toBeDisplayed();

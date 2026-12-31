@@ -28,6 +28,8 @@
   },
   "loading": "Carregando distribuições disponíveis...",
   "empty": "Nenhuma distribuição disponível",
+  "catalogLoadFailed": "Não foi possível carregar o catálogo de distribuições",
+  "catalogRetryHint": "Verifique a conexão de rede e as fontes de distribuições habilitadas e tente novamente. Você também pode executar wsl --list --online no PowerShell para verificar o catálogo do WSL.",
   "install": "Instalar",
   "useUrl": "Usar URL",
   "useImage": "Usar imagem",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "URL personalizada",
-    "description": "Insira um link direto para um arquivo rootfs tarball"
+    "description": "Insira um link direto para um arquivo rootfs tarball",
+    "invalid": "“{{url}}” não é um URL válido. Insira um link http(s) completo para um arquivo tar do rootfs."
   },
   "customImage": {
     "label": "Imagem personalizada",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" já está instalado",
   "progress": {
-    "installingStore": "Instalando da Microsoft Store...",
+    "installingWsl": "Baixando e instalando com o WSL…",
+    "nativeInstallDetails": "Tempo decorrido: {{elapsed}}. Esta janela não mostra o progresso do download pelo WSL. Imagens grandes podem levar vários minutos.",
     "success": "Instalado com sucesso!",
     "downloading": "Baixando: {{percent}}% ({{downloaded}} / {{total}})",
     "importing": "Importando para o WSL...",
@@ -64,6 +68,7 @@
   "catalogLoadError": "Falha ao carregar catálogo",
   "catalogNoMatch": "Nenhuma distribuição corresponde a \"{{query}}\"",
   "catalogVersionCount_one": "{{count}} versão disponível",
+  "catalogVersionCount_many": "{{count}} versões disponíveis",
   "catalogVersionCount_other": "{{count}} versões disponíveis",
   "catalogCacheInfo": "Catálogo armazenado em cache em {{date}} às {{time}}",
   "errorNoDistro": "Por favor, selecione uma distribuição",

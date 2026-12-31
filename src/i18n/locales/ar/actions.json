@@ -18,6 +18,8 @@
     "user": "تعيين المستخدم الافتراضي...",
     "rename": "إعادة التسمية...",
     "sparse": "الوضع المتناثر",
+    "sparseEnable": "تفعيل الوضع المتناثر",
+    "sparseDisable": "تعطيل الوضع المتناثر",
     "version": "تعيين إصدار WSL"
   },
   "customActions": {
@@ -47,6 +49,10 @@
     "all": "جميع التوزيعات",
     "pattern": "النمط: {{pattern}}",
     "count_one": "{{count}} توزيعة",
+    "count_zero": "{{count}} توزيعة",
+    "count_two": "توزيعتان ({{count}})",
+    "count_few": "{{count}} توزيعات",
+    "count_many": "{{count}} توزيعة",
     "count_other": "{{count}} توزيعات"
   },
   "sparseChanged": "تم تغيير الوضع المتناثر",
@@ -75,10 +81,10 @@
     "runOnStartup": "تشغيل عند بدء التشغيل",
     "runOnStartupDesc": "تنفيذ عند بدء توزيعة مطابقة",
     "confirmBeforeRun": "تأكيد قبل التشغيل",
-    "runInTerminal": "تشغيل في الطرفية",
-    "runInTerminalDesc": "تنفيذ الأمر في نافذة طرفية مرئية",
     "showOutput": "إظهار المخرجات",
     "showOutputDesc": "عرض مخرجات الأمر في مربع حوار",
+    "runInTerminal": "تشغيل في الطرفية",
+    "runInTerminalDesc": "تنفيذ الأمر في نافذة طرفية مرئية",
     "target": "التوزيعات المستهدفة",
     "targetAll": "جميع التوزيعات",
     "targetSpecific": "توزيعات محددة",

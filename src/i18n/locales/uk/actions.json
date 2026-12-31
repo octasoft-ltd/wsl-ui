@@ -1,0 +1,100 @@
+{
+  "quickActions": {
+    "title": "Швидкі дії",
+    "info": "Відомості про дистрибутив",
+    "explorer": "Відкрити Провідник",
+    "ide": "Відкрити в IDE",
+    "restart": "Перезапустити",
+    "export": "Експортувати у файл…",
+    "clone": "Клонувати…",
+    "setDefault": "Зробити основним",
+    "alreadyDefault": "Основний дистрибутив"
+  },
+  "manage": {
+    "title": "Керування",
+    "move": "Перемістити дистрибутив…",
+    "resize": "Змінити розмір диска…",
+    "compact": "Стиснути диск…",
+    "user": "Задати типового користувача…",
+    "rename": "Перейменувати…",
+    "sparse": "Розріджений режим",
+    "sparseEnable": "Увімкнути розріджений режим",
+    "sparseDisable": "Вимкнути розріджений режим",
+    "version": "Задати версію WSL"
+  },
+  "customActions": {
+    "title": "Власні дії",
+    "requiresStop": "Потрібно зупинити дистрибутив",
+    "requiresShutdown": "Потрібно завершити роботу WSL"
+  },
+  "sparseConfirm": {
+    "title": "Увімкнути розріджений режим?",
+    "message": "Увага! За повідомленням Microsoft, використання розріджених дисків VHD може спричинити пошкодження даних. Режим допомагає автоматично звільняти місце на диску, але існує ризик втрати даних. Перед увімкненням створіть резервні копії.",
+    "confirm": "Усе одно ввімкнути"
+  },
+  "outputDialog": {
+    "titleSuffix": "— вивід",
+    "noOutput": "Немає виводу."
+  },
+  "editor": {
+    "iconLabel": "Піктограма",
+    "availableVars": "Доступні змінні"
+  },
+  "exportTitle": "Експорт власних дій",
+  "importTitle": "Імпорт власних дій",
+  "badge": {
+    "startup": "Під час запуску"
+  },
+  "scope": {
+    "all": "Усі дистрибутиви",
+    "pattern": "Шаблон «{{pattern}}»",
+    "count_one": "{{count}} дистрибутив",
+    "count_few": "{{count}} дистрибутиви",
+    "count_many": "{{count}} дистрибутивів",
+    "count_other": "{{count}} дистрибутива"
+  },
+  "sparseChanged": "Розріджений режим змінено",
+  "sparseChangedMessage": "Розріджений режим для {{name}} — {{state}}",
+  "sparseToggleFailed": "Не вдалося змінити розріджений режим",
+  "sparseToggle": "Змінити розріджений режим",
+  "actionFailed": "Не вдалося виконати дію",
+  "actionFailedMessage": "Не вдалося запустити дію",
+  "distroIdUnavailable": "Ідентифікатор дистрибутива недоступний",
+  "requiresSudo": "Потрібен пароль sudo",
+  "confirmRunTitle": "Виконати «{{action}}»?",
+  "confirmRunMessage": "Виконати цю дію в {{name}}?",
+  "customActionsSettings": {
+    "title": "Власні дії",
+    "description": "Задайте команди оболонки для меню швидких дій дистрибутива",
+    "addAction": "Додати дію",
+    "editAction": "Редагувати дію",
+    "noActions": "Власних дій ще немає",
+    "noActionsHint": "Додайте першу власну дію, щоб почати",
+    "name": "Назва",
+    "namePlaceholder": "Наприклад, оновлення системи",
+    "command": "Команда",
+    "commandPlaceholder": "Наприклад, sudo apt update && sudo apt upgrade -y",
+    "sudo": "Виконати через sudo",
+    "sudoDesc": "Виконати команду з підвищеними правами",
+    "runOnStartup": "Виконувати під час запуску",
+    "runOnStartupDesc": "Виконувати під час запуску відповідного дистрибутива",
+    "confirmBeforeRun": "Запитувати підтвердження перед виконанням",
+    "showOutput": "Показати вивід",
+    "showOutputDesc": "Показати вивід команди в діалоговому вікні",
+    "runInTerminal": "Виконати в терміналі",
+    "runInTerminalDesc": "Виконати команду у видимому вікні термінала",
+    "target": "Цільові дистрибутиви",
+    "targetAll": "Усі дистрибутиви",
+    "targetSpecific": "Вибрані дистрибутиви",
+    "targetRegex": "Регулярний вираз",
+    "targetPlaceholder": "Наприклад, Ubuntu.*",
+    "save": "Зберегти",
+    "delete": "Видалити",
+    "deleteConfirm": "Видалити цю дію?",
+    "importExport": "Імпорт і експорт",
+    "importActions": "Імпорт",
+    "exportActions": "Експорт",
+    "importSuccess": "Дії успішно імпортовано",
+    "exportSuccess": "Дії успішно експортовано"
+  }
+}

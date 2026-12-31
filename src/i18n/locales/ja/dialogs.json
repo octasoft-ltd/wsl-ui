@@ -240,6 +240,7 @@
     "wholeDisk": "ディスク全体",
     "mountNameLabel": "マウント名（任意）",
     "mountPointHint": "マウントポイント：/mnt/wsl/{{name}}",
+    "mountPointAutomaticHint": "空欄にすると、/mnt/wsl/ の下で一意のマウント名が使用されます。",
     "filesystemLabel": "ファイルシステムの種類",
     "advancedOptions": "詳細オプション",
     "mountOptionsLabel": "マウントオプション",

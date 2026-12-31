@@ -240,6 +240,7 @@
     "wholeDisk": "Disco intero",
     "mountNameLabel": "Nome montaggio (opzionale)",
     "mountPointHint": "Il punto di montaggio sarà /mnt/wsl/{{name}}",
+    "mountPointAutomaticHint": "Lascia vuoto per usare un nome di montaggio univoco in /mnt/wsl/.",
     "filesystemLabel": "Tipo filesystem",
     "advancedOptions": "Opzioni avanzate",
     "mountOptionsLabel": "Opzioni di montaggio",

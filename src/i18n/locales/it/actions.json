@@ -18,6 +18,8 @@
     "user": "Imposta utente predefinito...",
     "rename": "Rinomina...",
     "sparse": "Modalità sparse",
+    "sparseEnable": "Attiva la modalità sparse",
+    "sparseDisable": "Disattiva la modalità sparse",
     "version": "Imposta versione WSL"
   },
   "customActions": {
@@ -47,6 +49,7 @@
     "all": "Tutte le distribuzioni",
     "pattern": "Pattern: {{pattern}}",
     "count_one": "{{count}} distribuzione",
+    "count_many": "{{count}} distribuzioni",
     "count_other": "{{count}} distribuzioni"
   },
   "sparseChanged": "Modalità sparse modificata",
