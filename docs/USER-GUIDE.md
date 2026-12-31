@@ -13,6 +13,7 @@ A complete guide to managing your WSL distributions with WSL UI.
 - [Installing New Distributions](#installing-new-distributions)
 - [Linux Desktop Setup Scripts](#linux-desktop-setup-scripts)
 - [Backup and Restore](#backup-and-restore)
+  - [Back up WSL UI settings](#back-up-wsl-ui-settings)
 - [Custom Actions](#custom-actions)
 - [Language](#language)
 - [Settings](#settings)
@@ -238,6 +239,25 @@ For common fixes after setup (black screen, auth failures, port conflicts), see:
 ---
 ## Backup and Restore
 
+### Back up WSL UI settings
+
+WSL UI reads its preferences from JSON files when it starts. You can restore them without exporting a Linux distribution.
+
+1. Choose **Quit** from the WSL UI tray menu. Closing the window may leave the app running. Leave your distributions running if you wish.
+2. In File Explorer, paste `%LOCALAPPDATA%\wsl-ui` into the address bar.
+3. Copy `settings.json` to a private backup folder. It includes your terminal, IDE, executable paths, polling intervals, language and **Keep running** choices.
+4. Copy any of these optional files you want to keep.
+
+| File | What it restores |
+| --- | --- |
+| `custom-actions.json` | Saved commands, including actions configured to run on startup. You can also export and import actions in **Settings → Custom Actions**. |
+| `distro-catalog.json` | Changes to the distribution catalog, including custom image and download sources. |
+| `distro-metadata.json` | Installation history tied to distribution IDs. Use this only when restoring the same registered distributions. |
+
+**To restore**, quit WSL UI and make a separate copy of the current files first. Review the backup before copying the chosen files back to `%LOCALAPPDATA%\wsl-ui`. Only restore trusted files. Paths, startup commands and distribution names can have different meanings on another PC. Start WSL UI and check your settings. If anything looks wrong, quit again and put your previous copies back.
+
+The theme and custom colors live in WebView2 storage. Record them separately. These JSON files also exclude Linux data, Windows registry settings and `%USERPROFILE%\.wslconfig`. Use the distribution export below for Linux files and `/etc/wsl.conf`.
+
 ### Export
 
 Export any distribution to a `.tar` archive for backup or sharing:
@@ -333,6 +353,8 @@ Access settings from the gear icon in the header.
 ![Application Settings](screenshots/settings-app.png)
 
 Configure your preferred terminal and IDE, startup behavior, and system tray options.
+
+See [Back up WSL UI settings](#back-up-wsl-ui-settings) to move these preferences or restore an earlier copy.
 
 ### WSL Global Settings
 
