@@ -284,7 +284,7 @@ body.popup-window-transparent-surface #popup-root {
   transform: translateY(-2px);
 }
 
-/* Status indicator with pulsing ring */
+/* Signal a transition to Running, then leave the status dot steady. */
 .status-indicator {
   position: relative;
 }
@@ -298,7 +298,8 @@ body.popup-window-transparent-surface #popup-root {
   bottom: -4px;
   border-radius: 50%;
   border: 2px solid currentColor;
-  animation: pulseRing 2s ease-out infinite;
+  opacity: 0;
+  animation: pulseRing 1.5s ease-out 2;
 }
 
 @keyframes pulseRing {

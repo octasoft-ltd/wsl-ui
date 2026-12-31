@@ -19,6 +19,38 @@ describe("Distribution List", () => {
   setupHooks.standard();
 
   describe("Initial Load", () => {
+    it("settles the online indicators after a state change", async () => {
+      const result = await browser.execute(() => {
+        const running = document.querySelectorAll(".status-indicator.running");
+        const operational = document.querySelector('[role="status"] .bg-theme-status-running');
+        return {
+          count: running.length,
+          steadyCards: Array.from(running).every((element) =>
+            getComputedStyle(element, "::after").animationIterationCount !== "infinite"),
+          steadyStatus: !!operational && getComputedStyle(operational).animationIterationCount !== "infinite",
+        };
+      });
+      expect(result.count).toBeGreaterThan(0);
+      expect(result.steadyCards).toBe(true);
+      expect(result.steadyStatus).toBe(true);
+    });
+
+    it("keeps the desktop responsive during repeated tray refreshes", async () => {
+      const completed = await browser.execute(async () => {
+        // @ts-expect-error - Tauri API in the desktop test application
+        const invoke = window.__TAURI__.core.invoke;
+        if (!await invoke("is_mock_mode_cmd")) throw new Error("Mock WSL required");
+        const distributions = await invoke("list_distributions");
+        const tasks = Array.from({ length: 20 }, (_, i) =>
+          invoke("refresh_tray_menu", i % 2 === 0 ? {} : { distributions }));
+        await Promise.all(tasks);
+        await invoke("refresh_tray_menu", { distributions: [] });
+        await invoke("refresh_tray_menu", { distributions });
+        return true;
+      });
+      expect(completed).toBe(true);
+    });
+
     it("should display all mock distributions", async () => {
       const cardCount = await getDistroCardCount();
       expect(cardCount).toBe(mockDistributions.length);
