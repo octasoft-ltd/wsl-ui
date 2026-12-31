@@ -522,15 +522,37 @@ mod tests {
         }
     }
 
-    async fn download_raw_response(response: Vec<u8>, expected: &[u8]) -> Vec<DownloadProgress> {
+    async fn read_test_request(socket: &mut (impl tokio::io::AsyncRead + Unpin)) {
         use tokio::io::AsyncReadExt;
 
+        let mut request = [0u8; 4096];
+        let mut used = 0;
+        // Even a loopback GET may arrive across multiple TCP reads.
+        while !request[..used].ends_with(b"\r\n\r\n") {
+            assert!(used < request.len(), "Test request headers too large");
+            let size = socket.read(&mut request[used..]).await.unwrap();
+            assert!(size > 0, "Connection closed before the headers arrived");
+            used += size;
+        }
+    }
+
+    #[tokio::test]
+    async fn test_download_server_reads_fragmented_headers() {
+        use tokio::io::AsyncReadExt;
+
+        let mut fragments = b"GET /image HTTP/1.1\r\nHost: localhost\r\n\r"
+            .as_slice()
+            .chain(b"\n".as_slice());
+        read_test_request(&mut fragments).await;
+        assert!(fragments.into_inner().1.is_empty());
+    }
+
+    async fn download_raw_response(response: Vec<u8>, expected: &[u8]) -> Vec<DownloadProgress> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0u8; 4096];
-            socket.read(&mut request).await.unwrap();
+            read_test_request(&mut socket).await;
             socket.write_all(&response).await.unwrap();
         });
         let dest_path = std::env::temp_dir().join(format!("test_download_progress_{}.dat", address.port()));
@@ -616,15 +638,12 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_without_content_length_reports_progress_and_final_bytes() {
-        use tokio::io::AsyncReadExt;
-
         // A real chunked response is needed: wiremock adds Content-Length to bodies.
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0u8; 4096];
-            socket.read(&mut request).await.unwrap();
+            read_test_request(&mut socket).await;
             socket
                 .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n")
                 .await
