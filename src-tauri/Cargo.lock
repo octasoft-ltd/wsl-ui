@@ -5278,7 +5278,7 @@ dependencies = [
 
 [[package]]
 name = "wsl-core"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "serde",
  "thiserror 2.0.24",
@@ -5286,7 +5286,7 @@ dependencies = [
 
 [[package]]
 name = "wsl-ui"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "configparser",

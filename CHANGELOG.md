@@ -5,6 +5,29 @@ All notable changes to WSL UI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.21.0...v0.22.0) (2026-12-31)
+
+### Features
+
+- Turn on **Keep running** on a distribution card to prevent WSL’s idle timeout while WSL UI is open. The switch is saved per distribution. It leaves stopped distributions alone and keeps your global timeout settings intact (#201, #231).
+- Choose **Українська** in Settings to use WSL UI in Ukrainian. Installation and setup prompts also have updated translations in other languages (#221).
+- RLC (Rocky Linux from CIQ) now appears in the Red Hat family with its own logo (#211, #212).
+
+### Fixes
+
+- Show the restart warning when `.wslconfig` changed after the WSL 2 VM started, even if a newer `wsl.exe` client is open (#143).
+- Keep Quick Actions icons and the last line of Check Disk Usage output visible with larger Windows text (#232).
+- Keep the window accessible if the tray icon cannot be created. Move terminal launches off the UI thread and avoid holding a lock during native menu updates (#236).
+
+### Performance
+
+- Pause recurring checks while the app is in the tray or WSL is unavailable. Avoid continuous animation of running and timeout indicators. See the [Windows desktop measurements](https://github.com/octasoft-ltd/wsl-ui/blob/v0.22.0/docs/DESKTOP-PERFORMANCE.md) for the test setup and results (#210).
+
+### Maintenance
+
+- Update application, test and build dependencies, including Rustls, cookie, Undici, cross-spawn and Vite (#216, #217, #225, #227, #229, #235).
+- Add instructions to [back up and restore WSL UI settings](https://github.com/octasoft-ltd/wsl-ui/blob/v0.22.0/docs/USER-GUIDE.md#back-up-wsl-ui-settings) with the existing JSON files (#223).
+
 ## [0.21.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.20.0...v0.21.0) (2026-10-13)
 
 

@@ -2,7 +2,7 @@
   "name": "wsl-ui",
   "private": true,
   "license": "GPL-3.0-only",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "type": "module",
   "engines": {
     "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
