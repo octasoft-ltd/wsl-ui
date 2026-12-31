@@ -29,6 +29,7 @@ describe("configPendingStore", () => {
     // Reset config pending store state
     useConfigPendingStore.setState({
       status: null,
+      lastCheckAt: null,
       isChecking: false,
       error: null,
     });

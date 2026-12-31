@@ -88,7 +88,7 @@ export const usePollingStore = create<PollingStore>((set, get) => ({
     // Execute initial polls immediately (with stagger to avoid simultaneous calls)
     const pollTypes: PollType[] = ["distros", "resources", "health"];
     pollTypes.forEach((type) => {
-      setTimeout(() => {
+      timers[type] = window.setTimeout(() => {
         executePoll(type).then(() => schedulePoll(type));
       }, STAGGER_OFFSETS[type]);
     });
@@ -135,7 +135,7 @@ export const usePollingStore = create<PollingStore>((set, get) => ({
     // Re-execute and reschedule all polls with stagger
     const pollTypes: PollType[] = ["distros", "resources", "health"];
     pollTypes.forEach((type) => {
-      setTimeout(() => {
+      timers[type] = window.setTimeout(() => {
         executePoll(type).then(() => schedulePoll(type));
       }, STAGGER_OFFSETS[type]);
     });
@@ -189,6 +189,8 @@ export const usePollingStore = create<PollingStore>((set, get) => ({
     // Polling during these operations can fail and show spurious errors
     try {
       const distroState = useDistroStore.getState();
+      // A successful preflight already starts a foreground inventory fetch.
+      if (type === "distros" && distroState?.isLoading) return;
       if (distroState?.actionInProgress) {
         logger.debug(`Skipping ${type} poll - action in progress: ${distroState.actionInProgress}`, "PollingStore");
         return;

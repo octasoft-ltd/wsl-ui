@@ -13,6 +13,7 @@ const NOTIFICATION_TITLE = "WSL Config Pending Restart";
 interface ConfigPendingStore {
   // State
   status: WslConfigPendingStatus | null;
+  lastCheckAt: number | null;
   isChecking: boolean;
   error: string | null;
 
@@ -28,6 +29,7 @@ let pollTimer: number | null = null;
 
 export const useConfigPendingStore = create<ConfigPendingStore>((set, get) => ({
   status: null,
+  lastCheckAt: null,
   isChecking: false,
   error: null,
 
@@ -35,7 +37,7 @@ export const useConfigPendingStore = create<ConfigPendingStore>((set, get) => ({
     const { isChecking } = get();
     if (isChecking) return;
 
-    set({ isChecking: true, error: null });
+    set({ isChecking: true, error: null, lastCheckAt: Date.now() });
 
     try {
       const status = await wslService.checkWslConfigPending();
@@ -77,34 +79,29 @@ export const useConfigPendingStore = create<ConfigPendingStore>((set, get) => ({
   },
 
   startPolling: () => {
-    const { checkPending } = get();
-
-    // Clear any existing timer
-    if (pollTimer !== null) {
-      clearInterval(pollTimer);
-    }
-
-    logger.info("Starting config pending polling", "ConfigPendingStore");
-
-    // Do an initial check
-    checkPending();
-
-    // Set up polling
-    pollTimer = window.setInterval(() => {
-      checkPending();
-    }, POLL_INTERVAL);
+    get().stopPolling();
+    // Opening a popup can briefly blur the main window. Preserve the next
+    // deadline so returning to it does not launch another PowerShell process.
+    const tick = () => {
+      const { lastCheckAt, checkPending } = get();
+      const elapsed = lastCheckAt === null ? POLL_INTERVAL : Date.now() - lastCheckAt;
+      const due = elapsed < 0 || elapsed >= POLL_INTERVAL;
+      pollTimer = window.setTimeout(tick, due ? POLL_INTERVAL : POLL_INTERVAL - elapsed);
+      if (due) void checkPending();
+    };
+    tick();
   },
 
   stopPolling: () => {
     if (pollTimer !== null) {
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = null;
       logger.info("Stopped config pending polling", "ConfigPendingStore");
     }
   },
 
   clearStatus: () => {
-    set({ status: null, error: null });
+    set({ status: null, error: null, lastCheckAt: null });
 
     // Remove any pending notification
     const notificationStore = useNotificationStore.getState();
