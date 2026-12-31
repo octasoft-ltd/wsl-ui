@@ -11,6 +11,7 @@ import { setupHooks, isElementDisplayed } from "../base";
 import {
   mockDistributions,
   selectors,
+  switchToMainWindow,
   getDistroCardCount,
   verifyDistroCardState,
 } from "../utils";
@@ -19,6 +20,20 @@ describe("Distribution List", () => {
   setupHooks.standard();
 
   describe("Initial Load", () => {
+    it("waits for a WebView that reports a handle before its title", async () => {
+      const main = await browser.getWindowHandle();
+      await browser.execute(() => {
+        // Reproduce EdgeDriver exposing an untitled window during navigation.
+        const title = document.title;
+        document.title = "";
+        window.setTimeout(() => { document.title = title; }, 350);
+      });
+
+      await switchToMainWindow();
+      expect(await browser.getWindowHandle()).toBe(main);
+      expect(await browser.getTitle()).toBe("WSL UI");
+    });
+
     it("settles the online indicators after a state change", async () => {
       // The status bar keeps the loading message visible briefly.
       await $('[role="status"] .bg-theme-status-running').waitForDisplayed();
