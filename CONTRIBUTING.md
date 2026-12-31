@@ -35,7 +35,7 @@ Fix bugs or implement new features by submitting a pull request.
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 26 (see `.node-version`); Node 24 remains tested as a fallback
+- [Node.js](https://nodejs.org/) 26.12.1 or later on the 26.x line (see `.node-version`). CI also tests 24.22.1 or later on the 24.x line.
 - [Rust](https://rustup.rs/) latest stable
 - [Tauri CLI](https://tauri.app/v1/guides/getting-started/prerequisites)
 - Windows (the app must be built on Windows, not inside WSL)

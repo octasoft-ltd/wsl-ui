@@ -67,7 +67,7 @@ trust step. Packages ending `_store.msix` are unsigned and intended for Store su
 
 ### From Source
 
-**Prerequisites:** [Node.js](https://nodejs.org/) 26 (Node 24 remains a tested fallback),
+**Prerequisites:** [Node.js](https://nodejs.org/) 26.12.1+ (or 24.22.1+ on the 24.x line),
 [Rust](https://rustup.rs/), Windows (not WSL)
 
 ```bash
