@@ -75,6 +75,12 @@ export const wslService = {
     await invoke("stop_distribution", { name });
   },
 
+  /** Toggle "Keep running" for a distribution; returns the updated list. */
+  async setKeepAliveDistro(name: string, enabled: boolean): Promise<string[]> {
+    info(`[wslService] Setting keep-alive for ${name}: ${enabled}`);
+    return await invoke<string[]>("set_keep_alive_distro", { name, enabled });
+  },
+
   async forceStopDistribution(name: string): Promise<void> {
     info(`[wslService] Force stopping distribution: ${name}`);
     await invoke("force_stop_distribution", { name });

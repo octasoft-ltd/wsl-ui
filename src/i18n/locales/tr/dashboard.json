@@ -25,6 +25,8 @@
   "card": {
     "suspend": "Askıya Al",
     "launch": "Başlat",
+    "keepAlive": "Çalışır durumda tut",
+    "keepAliveTooltip": "WSL UI açıkken bu dağıtım için gizli bir WSL oturumu tutar; dağıtımı durdurduğunuzda veya uygulamadan çıktığınızda serbest bırakılır",
     "openTerminal": "Terminal Aç",
     "openRdp": "Uzak Masaüstü'nü Aç",
     "quickActions": "Hızlı Eylemler",

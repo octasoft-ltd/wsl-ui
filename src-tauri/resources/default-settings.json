@@ -40,5 +40,6 @@
   "debugLogging": false,
   "reviewPromptState": "pending",
   "reviewPromptLaunchCount": 0,
-  "hasCompletedFirstInstall": false
+  "hasCompletedFirstInstall": false,
+  "keepAliveDistros": []
 }

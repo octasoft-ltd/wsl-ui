@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "./settingsStore";
+import { useDistroStore } from "./distroStore";
+import { useNotificationStore } from "./notificationStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import type { AppSettings } from "../types/settings";
 
@@ -38,6 +40,50 @@ describe("settingsStore", () => {
       const state = useSettingsStore.getState();
       expect(state.settings.ideCommand).toBe("code");
       expect(state.settings.terminalCommand).toBe("auto");
+    });
+  });
+
+  describe("Keep running", () => {
+    it("keeps both choices if a stale response arrives last", async () => {
+      const refresh = vi.spyOn(useDistroStore.getState(), "fetchDistros").mockResolvedValue(undefined);
+      let resolveFirst!: (names: string[]) => void;
+      const first = new Promise<string[]>((resolve) => { resolveFirst = resolve; });
+      vi.mocked(invoke).mockReturnValueOnce(first).mockResolvedValueOnce(["Ubuntu", "Debian"]);
+      try {
+        const toggle = useSettingsStore.getState().setKeepAliveDistro;
+        const slow = toggle("Ubuntu", true);
+        await toggle("Debian", true);
+        expect(useSettingsStore.getState().keepAlivePending).toEqual(["Ubuntu"]);
+        resolveFirst(["Ubuntu"]);
+        await slow;
+        expect([...useSettingsStore.getState().settings.keepAliveDistros].sort()).toEqual(["Debian", "Ubuntu"]);
+        expect(useSettingsStore.getState().keepAlivePending).toEqual([]);
+      } finally {
+        refresh.mockRestore();
+      }
+    });
+
+    it("does not overwrite a dashboard choice from a pending general settings save", async () => {
+      let finishSave!: () => void;
+      vi.mocked(invoke).mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve; }));
+      const save = useSettingsStore.getState().updateSetting("ideCommand", "cursor");
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, keepAliveDistros: ["Ubuntu"] } });
+      finishSave();
+      await save;
+      expect(useSettingsStore.getState().settings).toMatchObject({
+        keepAliveDistros: ["Ubuntu"], ideCommand: "cursor",
+      });
+    });
+
+    it("reports a failed toggle and leaves the previous choice in place", async () => {
+      useNotificationStore.getState().clearAll();
+      vi.mocked(invoke).mockRejectedValueOnce("Unable to open session");
+      await useSettingsStore.getState().setKeepAliveDistro("Ubuntu", true);
+      expect(useSettingsStore.getState().settings.keepAliveDistros).toEqual([]);
+      expect(useSettingsStore.getState().keepAlivePending).toEqual([]);
+      expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+        type: "error", message: "Unable to open session",
+      });
     });
   });
 

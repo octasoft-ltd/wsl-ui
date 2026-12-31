@@ -73,6 +73,12 @@ The header toolbar at the top of the window provides the primary actions:
 
 ## Managing Distributions
 
+### Keep running
+
+Turn on **Keep running** on a distribution card to keep a hidden WSL session open while WSL UI is running. The choice is saved per distribution. Enabling it while the distribution is stopped leaves it stopped. Click **Start** when you want to use it. When automatic refresh detects a running distribution started elsewhere, WSL UI can attach the session then too.
+
+**Stop** releases the session and stops the distribution. Turning off the switch or quitting WSL UI releases the session and lets WSL use its normal idle rules. Other terminals and workloads can still keep the distribution alive. Minimizing to the tray keeps WSL UI running.
+
 ### Quick Actions Menu
 
 Right-click any distribution or use the menu button to access quick actions:

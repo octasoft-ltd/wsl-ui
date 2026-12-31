@@ -160,6 +160,9 @@ pub struct AppSettings {
     /// Whether user has completed at least one distro installation
     #[serde(default)]
     pub has_completed_first_install: bool,
+    /// Distributions the user marked "Keep running" on the dashboard
+    #[serde(default)]
+    pub keep_alive_distros: Vec<String>,
 }
 
 /// WSL2 Global Configuration (.wslconfig)
@@ -344,21 +347,28 @@ pub fn get_default_distro_path(name: &str) -> String {
     format!(r"{}\{}", base, name)
 }
 
-/// Save settings
-pub fn save_settings(settings: AppSettings) -> Result<(), String> {
-    save_settings_to_file(&settings)?;
-    match SETTINGS.lock() {
-        Ok(mut guard) => {
-            *guard = settings;
-            Ok(())
-        }
-        Err(poisoned) => {
-            // Recover from poisoned mutex by replacing the value
-            eprintln!("Warning: Settings mutex was poisoned, recovering");
-            *poisoned.into_inner() = settings;
-            Ok(())
-        }
-    }
+/// The dashboard and rename/delete handlers own keep-alive choices. A general
+/// settings form may predate those changes, so merge it under the same lock.
+pub fn save_settings(mut settings: AppSettings) -> Result<(), String> {
+    mutate_settings(|current| {
+        settings.keep_alive_distros = std::mem::take(&mut current.keep_alive_distros);
+        *current = settings;
+    }).map(|_| ())
+}
+
+/// Modify the current settings in place under the settings lock, then persist
+/// the result. Use this instead of a read-copy-save sequence so concurrent
+/// updates cannot overwrite each other.
+pub fn mutate_settings<F>(mutate: F) -> Result<AppSettings, String>
+where
+    F: FnOnce(&mut AppSettings),
+{
+    let mut guard = SETTINGS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut next = guard.clone();
+    mutate(&mut next);
+    save_settings_to_file(&next)?;
+    *guard = next.clone();
+    Ok(next)
 }
 
 /// Get the .wslconfig file path

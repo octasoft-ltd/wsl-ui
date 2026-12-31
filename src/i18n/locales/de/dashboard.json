@@ -25,6 +25,8 @@
   "card": {
     "suspend": "Anhalten",
     "launch": "Starten",
+    "keepAlive": "Aktiv halten",
+    "keepAliveTooltip": "Hält eine versteckte WSL-Sitzung für diese Distribution, solange WSL UI geöffnet ist; wird beim Stoppen oder Beenden der App freigegeben",
     "openTerminal": "Terminal öffnen",
     "openRdp": "Remotedesktop öffnen",
     "quickActions": "Schnellaktionen",

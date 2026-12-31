@@ -1639,6 +1639,12 @@ The `rust-tests` CI job now builds the ARM64 app after the Rust tests on `window
 
 ---
 
+## A distribution stops shortly after Start
+
+If a distribution goes offline after about 15 seconds, open its card, enable **Keep running** and click **Start**. The startup command finishes quickly and WSL may stop the distribution once the last client exits. The switch holds one hidden session per selected distribution while the app is running. It leaves global idle timeouts unchanged. The distribution needs a working `/bin/sh` and `sleep`.
+
+If it still stops, check the WSL UI log for a keep-alive error. Confirm the name in `wsl --list --verbose`. A stopped distribution stays stopped when you enable the switch or reopen WSL UI.
+
 ## Template for New Issues
 
 ```markdown

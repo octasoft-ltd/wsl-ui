@@ -11,7 +11,7 @@ use crate::validation::{
     validate_new_distro_name, validate_url, validate_wsl_version,
 };
 use crate::wsl::resources::parse_memory_string;
-use crate::wsl::{reset_mock_state, set_mock_error, clear_mock_errors, set_stubborn_shutdown, was_force_shutdown_used, MockErrorType, CompactResult, Distribution, DistroResourceUsage, VhdSizeInfo, WslResourceUsage, WslService, WslVersionInfo, WslPreflightStatus, MountedDisk, MountDiskOptions, PhysicalDisk, InstalledTerminal};
+use crate::wsl::{reset_mock_state, set_mock_error, clear_mock_errors, set_stubborn_shutdown, was_force_shutdown_used, MockErrorType, CompactResult, Distribution, DistroResourceUsage, DistroState, VhdSizeInfo, WslResourceUsage, WslService, WslVersionInfo, WslPreflightStatus, MountedDisk, MountDiskOptions, PhysicalDisk, InstalledTerminal};
 use crate::wsl::executor::{terminal_executor, wsl_executor};
 use crate::{build_tray_menu_with_distros, TrayState};
 use tauri::{AppHandle, Emitter, Manager};
@@ -58,9 +58,16 @@ pub struct WslConfigPendingStatus {
 #[tauri::command]
 pub async fn list_distributions() -> Result<Vec<Distribution>, String> {
     tokio::task::spawn_blocking(|| {
-        WslService::list_distributions()
+        // Capture epochs before reading state, so a stop or shutdown that
+        // finishes while this list is being produced invalidates the reconcile.
+        let keep_alive_epochs = crate::keepalive::capture_enabled_epochs();
+        let distros = WslService::list_distributions()
             .map_err(AppError::from)
-            .map_err(String::from)
+            .map_err(String::from)?;
+        // Re-hold enabled distros that were started outside WSL UI (terminal,
+        // external wsl), and reap sessions whose client has exited.
+        crate::keepalive::reconcile(&distros, &keep_alive_epochs);
+        Ok(distros)
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
@@ -134,6 +141,57 @@ pub async fn stop_distribution(name: String) -> Result<(), String> {
         WslService::stop_distribution(&name)
             .map_err(AppError::from)
             .map_err(String::from)
+    })
+    .await
+    .map_err(|e| AppError::Other(format!("Task failed: {}", e)))?
+}
+
+/// Toggle "Keep running" for a distribution and persist the choice.
+///
+/// Enabling records the preference and holds a hidden session when the
+/// distribution is already running; it never starts a stopped distribution.
+/// Disabling releases the session. Returns the updated keep-alive list.
+#[tauri::command]
+pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<String>, String> {
+    validate_distro_name(&name).map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        settings::mutate_settings(|s| {
+            s.keep_alive_distros =
+                crate::keepalive::with_enabled(s.keep_alive_distros.clone(), &name, enabled);
+        })?;
+
+        if enabled {
+            let epoch = crate::keepalive::capture_epoch(&name);
+            let result = (|| -> Result<(), String> {
+                let distros = WslService::list_distributions()
+                    .map_err(AppError::from)
+                    .map_err(String::from)?;
+                let distro = distros
+                    .into_iter()
+                    .find(|d| d.name.eq_ignore_ascii_case(&name))
+                    .ok_or_else(|| format!("Distribution '{}' not found", name))?;
+                // Hold explicitly only when it is already running: a failed
+                // hold must not report success. A stopped distribution keeps
+                // just the preference and picks up its session from the list
+                // reconcile once the user starts it.
+                if distro.state == DistroState::Running {
+                    crate::keepalive::keep_alive(&name, distro.id.as_deref(), epoch)?;
+                }
+                Ok(())
+            })();
+            if let Err(err) = result {
+                // Undo only this distro's entry; concurrent changes stay intact.
+                let _ = settings::mutate_settings(|s| {
+                    s.keep_alive_distros =
+                        crate::keepalive::with_enabled(s.keep_alive_distros.clone(), &name, false);
+                });
+                return Err(err);
+            }
+        } else {
+            crate::keepalive::release(&name);
+        }
+
+        Ok(settings::get_settings().keep_alive_distros)
     })
     .await
     .map_err(|e| AppError::Other(format!("Task failed: {}", e)))?

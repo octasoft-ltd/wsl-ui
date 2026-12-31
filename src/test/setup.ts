@@ -121,6 +121,7 @@ vi.mock("react-i18next", () => ({
 vi.mock("../i18n", () => ({
   default: {
     language: "en",
+    t: (key: string) => resolveKey("common", key),
     changeLanguage: vi.fn(),
   },
   loadLanguage: vi.fn().mockResolvedValue(undefined),
