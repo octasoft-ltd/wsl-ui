@@ -492,16 +492,17 @@ This is a WebDriver/tauri-driver infrastructure issue. The error occurs when:
 2. Confirm `tauri-driver` is installed:
    ```powershell
    Get-Command tauri-driver
-   tauri-driver --version
+   tauri-driver --help
    ```
 
-3. Check if port 4444 is in use:
-   ```cmd
-   netstat -ano | findstr :4444
+3. Check which sessions are using the WebDriver ports.
+   ```powershell
+   Get-NetTCPConnection -LocalPort 4444,4445 -State Listen -ErrorAction SilentlyContinue |
+     Select-Object LocalAddress, LocalPort, OwningProcess
    ```
 
 ### Solution
-**Kill all related processes and retry:**
+**Check for a stale test session**
 
 If `tauri-driver` is missing, install it first:
 
@@ -509,20 +510,12 @@ If `tauri-driver` is missing, install it first:
 cargo install tauri-driver --locked
 ```
 
-1. Kill any running app instances:
-   ```cmd
-   taskkill /F /IM wsl-ui.exe
-   ```
-
-2. Kill tauri-driver and msedgedriver:
-   ```cmd
-   taskkill /F /IM tauri-driver.exe
-   taskkill /F /IM msedgedriver.exe
-   ```
+1. Exit the app through its tray menu and wait for any other test run to finish.
+2. If a port is still in use, inspect the owning process and its command line in Task Manager. End only a session you recognize as a leftover from your test run.
 
 3. Wait a few seconds for ports to clear, then retry the tests:
    ```cmd
-   npm run test:e2e:dev -- --spec src/test/e2e/specs/your-test.spec.ts
+   npm run test:e2e -- --spec src/test/e2e/specs/your-test.spec.ts
    ```
 
 4. If the driver reports that the target window closed, rebuild the debug binary before retrying. E2E tests use the debug executable:
@@ -532,7 +525,8 @@ cargo install tauri-driver --locked
    Confirm that `src-tauri\target\debug\wsl-ui.exe` has a current modified time, then rerun the individual spec.
 
 **If the issue persists:**
-- Update msedgedriver to match your Edge browser version
+- Quick Actions tests need an unlocked, interactive Windows desktop where the app can receive foreground focus. On a busy or locked desktop, use the CI workflow with **Run E2E tests** enabled.
+- Match msedgedriver to the installed WebView2 runtime. The standalone Edge browser may be on a different version.
 - Download from: https://developer.microsoft.com/en-us/microsoft-edge/tools/webdriver/
 - Place the executable in the project root
 

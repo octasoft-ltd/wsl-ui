@@ -5,7 +5,7 @@ import { fileURLToPath } from "url";
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import video from "wdio-video-reporter";
 import { Key } from "webdriverio";
-import { getWebViewRuntimeVersion } from "./scripts/webview-runtime";
+import { assertDriverPortFree, getWebViewRuntimeVersion } from "./scripts/webview-runtime";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +18,8 @@ const recordVideo = process.env.RECORD_VIDEO === "1";
 
 // Store tauri-driver process reference
 let tauriDriver: ChildProcess | null = null;
+const driverPort = 4444;
+const nativePort = 4445;
 
 /**
  * Kill a process and all its children on Windows
@@ -157,10 +159,7 @@ async function ensureEdgeDriver(): Promise<void> {
     );
   }
 
-  // Replace old driver (kill lingering process first)
-  spawnSync("taskkill", ["/F", "/IM", "msedgedriver.exe"], {
-    stdio: "ignore",
-  });
+  // Only replace the copy in this checkout. Do not kill other driver sessions.
 
   const extractedExe = path.join(extractDir, "msedgedriver.exe");
   if (!fs.existsSync(extractedExe)) {
@@ -270,8 +269,8 @@ export const config: WebdriverIO.Config = {
   connectionRetryCount: 3,
 
   // Use tauri-driver as the WebDriver server
-  port: 4444,
-  hostname: "localhost",
+  port: driverPort,
+  hostname: "127.0.0.1",
 
   //
   // Framework
@@ -325,15 +324,8 @@ export const config: WebdriverIO.Config = {
    * Gets executed once before all workers get launched.
    */
   onPrepare: async function () {
-    // Kill any lingering processes from previous runs
-    if (process.platform === "win32") {
-      spawnSync("taskkill", ["/F", "/IM", "tauri-driver.exe"], {
-        stdio: "ignore",
-      });
-      spawnSync("taskkill", ["/F", "/IM", "msedgedriver.exe"], {
-        stdio: "ignore",
-      });
-    }
+    await assertDriverPortFree(driverPort);
+    await assertDriverPortFree(nativePort);
 
     // Match the WebView2 runtime used by Tauri, not the standalone Edge browser.
     await ensureEdgeDriver();
@@ -346,9 +338,8 @@ export const config: WebdriverIO.Config = {
     const msedgedriverPath = path.join(__dirname, "msedgedriver.exe");
 
     // Spawn tauri-driver with native driver path
-    const args = fs.existsSync(msedgedriverPath)
-      ? ["--native-driver", msedgedriverPath]
-      : [];
+    const args = ["--port", String(driverPort), "--native-port", String(nativePort)];
+    if (fs.existsSync(msedgedriverPath)) args.push("--native-driver", msedgedriverPath);
 
     // Pass WSL_MOCK=1 to enable mock mode in the Tauri app
     const env = { ...process.env, WSL_MOCK: "1" };
@@ -386,7 +377,7 @@ export const config: WebdriverIO.Config = {
     if (isVerbose) {
       console.log("Stopping tauri-driver...");
     }
-    if (tauriDriver && tauriDriver.pid) {
+    if (tauriDriver?.pid && tauriDriver.exitCode === null && tauriDriver.signalCode === null) {
       killProcessTree(tauriDriver.pid);
       tauriDriver = null;
     }

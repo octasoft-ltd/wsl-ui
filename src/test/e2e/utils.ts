@@ -68,10 +68,10 @@ export async function safeRefresh(): Promise<void> {
  *
  * @example
  * // Wait for actionInProgress to be null (operation complete)
- * await waitForStoreValue('__distroStore', 'state.actionInProgress', 'value === null');
+ * await waitForStoreValue('__distroStore', 'actionInProgress', 'value === null');
  *
  * // Wait for distro list to be loaded
- * await waitForStoreValue('__distroStore', 'state.distros.length', 'value > 0');
+ * await waitForStoreValue('__distroStore', 'distributions.length', 'value > 0');
  */
 export async function waitForStoreValue(
   storeName: string,
@@ -89,7 +89,7 @@ export async function waitForStoreValue(
           if (!storeInstance) return false;
 
           const state = storeInstance.getState();
-          // Navigate the selector path (e.g., "actionInProgress" or "distros.length")
+          // Navigate the selector path (e.g., "actionInProgress" or "distributions.length")
           const parts = selector.split('.');
           let value: unknown = state;
           for (const part of parts) {
@@ -261,8 +261,7 @@ export async function waitForAppReady(): Promise<void> {
         const store = window.__distroStore;
         if (!store) return false;
         const state = store.getState();
-        // Ready when: store exists, not loading, and distros array exists
-        return !state.isLoading && Array.isArray(state.distros);
+        return !state.isLoading && Array.isArray(state.distributions);
       });
     },
     {

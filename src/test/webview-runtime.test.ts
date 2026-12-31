@@ -1,5 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
-import { getWebViewRuntimeVersion } from "../../scripts/webview-runtime";
+import { createServer } from "node:net";
+import { assertDriverPortFree, getWebViewRuntimeVersion } from "../../scripts/webview-runtime";
+
+it("leaves another process's WebDriver port alone and accepts it once released", async () => {
+  const owner = createServer();
+  await new Promise<void>((resolve, reject) => {
+    owner.once("error", reject);
+    owner.listen(0, "127.0.0.1", resolve);
+  });
+  const address = owner.address();
+  if (!address || typeof address === "string") throw new Error("Missing test port");
+  try {
+    await expect(assertDriverPortFree(address.port)).rejects.toThrow(String(address.port));
+    expect(owner.listening).toBe(true);
+  } finally {
+    await new Promise<void>((resolve) => owner.close(() => resolve()));
+  }
+  await expect(assertDriverPortFree(address.port)).resolves.toBeUndefined();
+});
 
 describe("WebView2 runtime detection for desktop E2E", () => {
   it("selects WebView2 when the standalone Edge browser has a newer version", () => {

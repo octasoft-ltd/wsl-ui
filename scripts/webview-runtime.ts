@@ -1,3 +1,16 @@
+import { createServer } from "node:net";
+
+// A second run must not connect to or terminate another WebDriver session.
+export function assertDriverPortFree(port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", (error) => reject(new Error(
+      `Cannot use local WebDriver port ${port}. Check for another session. ${error.message}`,
+    )));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve()));
+  });
+}
+
 // Registry querying is supplied by the Windows E2E runner.
 export function getWebViewRuntimeVersion(query: (key: string) => string | null): string | null {
   // The standalone Edge browser can update independently of WebView2.
