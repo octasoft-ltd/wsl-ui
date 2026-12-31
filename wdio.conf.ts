@@ -4,7 +4,7 @@ import * as fs from "fs";
 import { fileURLToPath } from "url";
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import video from "wdio-video-reporter";
-import { Key } from "webdriverio";
+import { Key, SevereServiceError } from "webdriverio";
 import { assertDriverPortFree, getWebViewRuntimeVersion } from "./scripts/webview-runtime";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -115,68 +115,50 @@ async function ensureEdgeDriver(): Promise<void> {
       : `Edge driver not found — downloading for WebView2 ${edgeVersion}...`
   );
 
-  const zipPath = path.join(__dirname, "msedgedriver.zip");
-  const extractDir = path.join(__dirname, "msedgedriver-temp");
+  // Windows PowerShell can inherit the PowerShell 7 Archive module. Its
+  // ExtractToDirectory overload is missing in .NET Framework, and the old
+  // command sometimes reported success without writing the driver.
+  const staging = fs.mkdtempSync(path.join(__dirname, "msedgedriver-"));
+  const zipPath = path.join(staging, "driver.zip");
+  const extractedExe = path.join(staging, "msedgedriver.exe");
   const url = `https://msedgedriver.microsoft.com/${edgeVersion}/edgedriver_win64.zip`;
-
-  // Keep the automation subprocess independent of profiles and console progress UI.
-  // A medium-integrity CI process cannot access its elevated parent's console buffer.
-  const downloadResult = spawnSync(
-    "powershell",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `$ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '${url}' -OutFile '${zipPath}'`,
-    ],
-    { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], timeout: 120000 }
-  );
-
-  if (downloadResult.status !== 0) {
-    throw new Error(
-      `Failed to download Edge WebDriver ${edgeVersion}.\n` +
-        `URL: ${url}\n` +
-        `Error: ${downloadResult.stderr}\n` +
-        `Download it manually and place msedgedriver.exe in the project root.`
-    );
+  try {
+    const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+      $ErrorActionPreference = 'Stop'
+      $ProgressPreference = 'SilentlyContinue'
+      $env:PSModulePath = "$PSHOME\\Modules"
+      Invoke-WebRequest -UseBasicParsing -Uri $env:EDGE_DRIVER_URL -OutFile $env:EDGE_DRIVER_ZIP
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $archive = [IO.Compression.ZipFile]::OpenRead($env:EDGE_DRIVER_ZIP)
+      try {
+        $entry = $archive.GetEntry('msedgedriver.exe')
+        if (!$entry) { throw 'Missing msedgedriver.exe in downloaded archive' }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $env:EDGE_DRIVER_EXE)
+      } finally {
+        $archive.Dispose()
+      }
+      $signature = Get-AuthenticodeSignature -LiteralPath $env:EDGE_DRIVER_EXE
+      if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation,*') {
+        throw 'Expected a Microsoft-signed Edge WebDriver'
+      }
+    `], {
+      env: { ...process.env, EDGE_DRIVER_URL: url, EDGE_DRIVER_ZIP: zipPath, EDGE_DRIVER_EXE: extractedExe },
+      encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, timeout: 120000,
+    });
+    if (result.error || result.status !== 0 || !fs.existsSync(extractedExe)) {
+      throw new Error(`Could not install Edge WebDriver from ${url}: ${result.error?.message || result.stderr || "missing executable"}`);
+    }
+    const newVersion = getEdgeDriverVersion(extractedExe);
+    if (newVersion !== edgeVersion) {
+      throw new Error(`Expected Edge WebDriver ${edgeVersion}, received ${newVersion}`);
+    }
+    fs.copyFileSync(extractedExe, driverPath);
+    console.log(`Edge WebDriver updated to ${newVersion}`);
+  } finally {
+    fs.rmSync(zipPath, { force: true });
+    fs.rmSync(extractedExe, { force: true });
+    fs.rmdirSync(staging);
   }
-
-  // Extract
-  const extractResult = spawnSync(
-    "powershell",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `$ProgressPreference = 'SilentlyContinue'; Expand-Archive -Path '${zipPath}' -DestinationPath '${extractDir}' -Force`,
-    ],
-    { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
-  );
-
-  if (extractResult.status !== 0) {
-    throw new Error(
-      `Failed to extract Edge WebDriver zip: ${extractResult.stderr}`
-    );
-  }
-
-  // Only replace the copy in this checkout. Do not kill other driver sessions.
-
-  const extractedExe = path.join(extractDir, "msedgedriver.exe");
-  if (!fs.existsSync(extractedExe)) {
-    throw new Error(
-      `Expected msedgedriver.exe not found in extracted archive at ${extractDir}`
-    );
-  }
-
-  fs.copyFileSync(extractedExe, driverPath);
-
-  // Clean up
-  fs.rmSync(extractDir, { recursive: true, force: true });
-  fs.unlinkSync(zipPath);
-
-  // Verify
-  const newVersion = getEdgeDriverVersion(driverPath);
-  console.log(`Edge WebDriver updated to ${newVersion}`);
 }
 
 /**
@@ -324,11 +306,15 @@ export const config: WebdriverIO.Config = {
    * Gets executed once before all workers get launched.
    */
   onPrepare: async function () {
-    await assertDriverPortFree(driverPort);
-    await assertDriverPortFree(nativePort);
-
-    // Match the WebView2 runtime used by Tauri, not the standalone Edge browser.
-    await ensureEdgeDriver();
+    // WebdriverIO logs ordinary hook errors and continues launching workers.
+    // Stop here so they cannot connect to a different session on a busy port.
+    try {
+      await assertDriverPortFree(driverPort);
+      await assertDriverPortFree(nativePort);
+      await ensureEdgeDriver();
+    } catch (error) {
+      throw new SevereServiceError(error instanceof Error ? error.message : String(error));
+    }
 
     if (isVerbose) {
       console.log("Starting tauri-driver...");
@@ -344,9 +330,14 @@ export const config: WebdriverIO.Config = {
     // Pass WSL_MOCK=1 to enable mock mode in the Tauri app
     const env = { ...process.env, WSL_MOCK: "1" };
 
-    tauriDriver = spawn("tauri-driver", args, {
+    const driver = spawn("tauri-driver", args, {
       stdio: ["ignore", "pipe", "pipe"],
       env,
+    });
+    tauriDriver = driver;
+    await new Promise<void>((resolve, reject) => {
+      driver.once("spawn", resolve);
+      driver.once("error", (error) => reject(new SevereServiceError(error.message)));
     });
 
     // Always consume tauri-driver output to prevent pipe buffer from filling up and causing hangs
@@ -365,6 +356,9 @@ export const config: WebdriverIO.Config = {
 
     // Wait for tauri-driver to be ready
     await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (driver.exitCode !== null || driver.signalCode !== null) {
+      throw new SevereServiceError(`tauri-driver stopped during startup (${driver.exitCode ?? driver.signalCode})`);
+    }
     if (isVerbose) {
       console.log("tauri-driver started");
     }
