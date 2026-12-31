@@ -10,8 +10,29 @@
 
 import { selectors, safeRefresh, waitForAppReady, waitForSettingsSaved } from "../utils";
 import { setupHooks, actions } from "../base";
+import type { AppSettings } from "../../../types/settings";
 
 describe("Settings Page", () => {
+  // The cross-session cases persist non-default intervals, including a
+  // 60-second list interval. The next WebView shares the same settings file.
+  let original: AppSettings;
+  before(async () => {
+    await waitForSettingsSaved();
+    original = await browser.execute(() => {
+      // @ts-expect-error - Store is exposed for testing
+      return window.__settingsStore.getState().settings;
+    });
+  });
+  after(async () => {
+    if (!original) return;
+    await waitForSettingsSaved();
+    await browser.execute(async (settings: AppSettings) => {
+      // @ts-expect-error - Store is exposed for testing
+      await window.__settingsStore.getState().saveSettings(settings);
+    }, original);
+    await waitForSettingsSaved();
+  });
+
   setupHooks.standard();
 
   /**
@@ -28,17 +49,6 @@ describe("Settings Page", () => {
         return classes.includes("accent-primary") || classes.includes("border-r-2");
       },
       { timeout: 5000, timeoutMsg: `Settings tab ${tabId} did not become active` }
-    );
-  }
-
-  /**
-   * Helper to wait for setting to be applied
-   */
-  async function waitForSettingApplied(): Promise<void> {
-    // Short wait for localStorage/state update
-    await browser.waitUntil(
-      async () => true,
-      { timeout: 100 }
     );
   }
 
@@ -315,7 +325,7 @@ describe("Settings Page", () => {
 
       // Toggle it back to original state for cleanup
       await toggleButtonAfter.click();
-      await waitForSettingApplied();
+      await waitForSettingsSaved();
     });
 
     it("should persist Distribution Status polling interval after refresh", async () => {
@@ -893,7 +903,7 @@ describe("Settings Page", () => {
         await switchToTab("polling");
         const toggleButtonAfter = await toggleContainer.$("button.rounded-full");
         await toggleButtonAfter.click();
-        await waitForSettingApplied();
+        await waitForSettingsSaved();
       }
     });
   });

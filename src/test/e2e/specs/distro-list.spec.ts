@@ -20,6 +20,8 @@ describe("Distribution List", () => {
 
   describe("Initial Load", () => {
     it("settles the online indicators after a state change", async () => {
+      // The status bar keeps the loading message visible briefly.
+      await $('[role="status"] .bg-theme-status-running').waitForDisplayed();
       const result = await browser.execute(() => {
         const running = document.querySelectorAll(".status-indicator.running");
         const operational = document.querySelector('[role="status"] .bg-theme-status-running');

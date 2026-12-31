@@ -10,6 +10,8 @@
 import {
   selectors,
   focusMainWindow,
+  waitForQuickActionsClosed,
+  waitForActionComplete,
   waitForDistroState,
   waitForDialog,
   waitForDialogToDisappear,
@@ -265,7 +267,10 @@ describe("Quick Actions Menu", () => {
       const restartAction = await $(selectors.restartAction);
       await restartAction.click();
 
-      // After restart, should be running again
+      // The card was already ONLINE before the command. Wait for the
+      // popup action to be handled and the new list to be fetched.
+      await waitForQuickActionsClosed("Ubuntu");
+      await waitForActionComplete();
       await waitForDistroState("Ubuntu", "ONLINE", 15000);
     });
   });
@@ -290,6 +295,7 @@ describe("Quick Actions Menu", () => {
       );
 
       expect(await quickActionsButton.getAttribute("aria-expanded")).toBe("false");
+      await expect($(selectors.distroCardByName("Debian")).$('[data-testid="primary-badge"]')).toBeDisplayed();
     });
 
     it("should disable actions during operation", async () => {
