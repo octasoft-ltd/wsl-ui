@@ -169,7 +169,7 @@ export function StatusBar() {
           >
             <div className={`w-2.5 h-2.5 rounded-full ${
               isBackedOff
-                ? "bg-theme-status-warning animate-pulse shadow-[0_0_8px_rgba(var(--status-warning-rgb),1)]"
+                ? "bg-theme-status-warning shadow-[0_0_8px_rgba(var(--status-warning-rgb),1)]"
                 : !wslReady && preflightStatus
                   ? `${healthColors.unhealthy} ${healthGlowColors.unhealthy}`
                   : health

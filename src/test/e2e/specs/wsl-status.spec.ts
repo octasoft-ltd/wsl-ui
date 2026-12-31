@@ -9,7 +9,10 @@
  */
 
 import { actions, setupHooks, isElementDisplayed } from "../base";
-import { selectors, switchToMainWindow, waitForDistroState, triggerResourceFetch } from "../utils";
+import {
+  clearMockErrors, selectors, setMockError, switchToMainWindow,
+  waitForDistroState, triggerResourceFetch,
+} from "../utils";
 
 describe("WSL Status Features", () => {
   setupHooks.standard();
@@ -93,6 +96,29 @@ describe("WSL Status Features", () => {
   });
 
   describe("Health Indicator", () => {
+    it("shows a steady warning on polling timeout and recovers automatically", async function () {
+      this.timeout(60000);
+      const warning = '[data-testid="status-bar"] div[title*="Auto-refresh slowed"] .rounded-full';
+      try {
+        await setMockError("list", "timeout");
+        await browser.execute(async () => {
+          // @ts-expect-error - Desktop WebView API
+          await window.__TAURI__.window.getCurrentWindow().emit("tauri://focus");
+        });
+        await $(warning).waitForDisplayed({ timeout: 16000 });
+        const animation = await browser.execute((selector) =>
+          getComputedStyle(document.querySelector(selector)!).animationIterationCount, warning);
+        expect(animation).not.toBe("infinite");
+      } finally {
+        await clearMockErrors();
+      }
+      // React reuses the same visible dot. Re-query its title on each poll.
+      await browser.waitUntil(async () => !(await $(warning).isExisting()), {
+        timeout: 30000, timeoutMsg: "WSL did not recover on the next silent poll",
+      });
+      await expect($(selectors.statusBar).$("div.cursor-help[title] .rounded-full")).toBeDisplayed();
+    });
+
     it("should display health status indicator", async () => {
       const statusBar = await $(selectors.statusBar);
 
