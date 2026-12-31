@@ -13,7 +13,6 @@ use crate::validation::{
 use crate::wsl::resources::parse_memory_string;
 use crate::wsl::{reset_mock_state, set_mock_error, clear_mock_errors, set_stubborn_shutdown, was_force_shutdown_used, MockErrorType, CompactResult, Distribution, DistroResourceUsage, DistroState, VhdSizeInfo, WslResourceUsage, WslService, WslVersionInfo, WslPreflightStatus, MountedDisk, MountDiskOptions, PhysicalDisk, InstalledTerminal};
 use crate::wsl::executor::{terminal_executor, wsl_executor};
-use crate::{build_tray_menu_with_distros, TrayState};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Combined resource stats response
@@ -75,25 +74,7 @@ pub async fn list_distributions() -> Result<Vec<Distribution>, String> {
 
 #[tauri::command]
 pub async fn refresh_tray_menu(app: AppHandle, distributions: Option<Vec<Distribution>>) -> Result<(), String> {
-    let distributions = match distributions {
-        Some(distributions) => Some(distributions),
-        None => tokio::task::spawn_blocking(WslService::list_distributions)
-            .await
-            .map_err(|e| format!("Task failed: {}", e))?
-            .ok(),
-    };
-    let menu = build_tray_menu_with_distros(&app, distributions)
-        .map_err(|e| AppError::Other(format!("Failed to build tray menu: {}", e)))?;
-    let tray_state: tauri::State<TrayState> = app.state();
-    let tray_guard = tray_state
-        .tray
-        .lock()
-        .map_err(|e| AppError::Other(format!("Failed to lock tray: {}", e)))?;
-    if let Some(tray) = tray_guard.as_ref() {
-        tray.set_menu(Some(menu))
-            .map_err(|e| AppError::Other(format!("Failed to set tray menu: {}", e)))?;
-    }
-    Ok(())
+    crate::tray::refresh(app, distributions).await
 }
 
 /// Quit the application
@@ -106,7 +87,12 @@ pub fn quit_app(app: AppHandle) {
 #[tauri::command]
 pub fn hide_window(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
-        window.hide().map_err(|e| format!("Failed to hide window: {}", e))
+        // A failed tray setup must not leave a hidden window the user can't reopen.
+        if app.try_state::<tauri::tray::TrayIcon>().is_some() {
+            window.hide().map_err(|e| format!("Failed to hide window: {e}"))
+        } else {
+            window.minimize().map_err(|e| format!("Failed to minimize window: {e}"))
+        }
     } else {
         Err("Main window not found".to_string())
     }
