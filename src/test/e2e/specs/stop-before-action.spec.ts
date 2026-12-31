@@ -8,8 +8,10 @@
  * - Should work directly when distro is already stopped
  */
 
-import { selectors, switchToMainWindow, waitForDialogToDisappear } from "../utils";
+import { selectors, setMockError, switchToMainWindow, waitForDialogToDisappear } from "../utils";
 import { setupHooks, actions, isElementDisplayed } from "../base";
+
+type ExportTestWindow = Window & { exportedName?: string };
 
 /**
  * Helper to wait for the stop-and-action dialog
@@ -104,16 +106,33 @@ describe("Stop Before Action Pattern", () => {
 
   describe("Export Action - Stopped Distribution", () => {
     it("should NOT show stop dialog for stopped distribution", async () => {
-      // Debian is stopped by default
+      // A native Save dialog cannot be dismissed by WebDriver. Record the
+      // handoff and simulate cancellation for this export only.
+      await browser.execute(async () => {
+        // @ts-expect-error - Tauri API in the desktop test application
+        if (!await window.__TAURI__.core.invoke("is_mock_mode_cmd")) throw new Error("Mock WSL required");
+        // @ts-expect-error - Store is exposed for e2e testing
+        const store = window.__distroStore;
+        const { exportDistro } = store.getState();
+        store.setState({
+          exportDistro: async (name: string) => {
+            store.setState({ exportDistro });
+            (window as ExportTestWindow).exportedName = name;
+            return null;
+          },
+        });
+      });
       await actions.openQuickActionsMenu("Debian");
 
       const exportAction = await $(selectors.quickAction("export"));
       await exportAction.waitForClickable({ timeout: 5000 });
       await exportAction.click();
 
-      // Wait briefly to ensure stop dialog would have appeared if it was going to
-      // Export opens a native file dialog, so we just verify the stop dialog doesn't appear
-      await browser.pause(1000);
+      await switchToMainWindow();
+      await browser.waitUntil(
+        () => browser.execute(() => (window as ExportTestWindow).exportedName === "Debian"),
+        { timeout: 5000, timeoutMsg: "Stopped Debian did not go straight to export" }
+      );
 
       // Stop dialog should NOT appear for stopped distributions
       const dialogVisible = await isElementDisplayed(selectors.stopAndActionDialog);
@@ -304,12 +323,13 @@ describe("Stop Before Action Pattern", () => {
   });
 
   describe("Stop Dialog During Operation", () => {
-    it("should show loading state while stopping", async () => {
+    it("should show loading while stopping and abort the clone if stopping fails", async () => {
+      await setMockError("stop", "command_failed", 1500);
       await actions.openQuickActionsMenu("Ubuntu");
 
-      const exportAction = await $(selectors.quickAction("export"));
-      await exportAction.waitForClickable({ timeout: 5000 });
-      await exportAction.click();
+      const cloneAction = await $(selectors.cloneAction);
+      await cloneAction.waitForClickable({ timeout: 5000 });
+      await cloneAction.click();
 
       await waitForStopDialog();
 
@@ -317,18 +337,11 @@ describe("Stop Before Action Pattern", () => {
       await stopButton.waitForClickable({ timeout: 5000 });
       await stopButton.click();
 
-      // Check for loading state (may be brief)
-      try {
-        await browser.waitUntil(
-          async () => isElementDisplayed(selectors.stopDialogLoading),
-          {
-            timeout: 2000,
-            timeoutMsg: "Loading indicator not shown",
-          }
-        );
-      } catch {
-        // Loading may be too fast to catch
-      }
+      await $(selectors.stopDialogLoading).waitForDisplayed({ timeout: 3000 });
+      await waitForDialogToDisappear(selectors.stopAndActionDialog, 5000);
+      expect(await isElementDisplayed(selectors.cloneDialog)).toBe(false);
+      const badge = await $(selectors.distroCardByName("Ubuntu")).$(selectors.stateBadge);
+      await expect(badge).toHaveText("ONLINE");
     });
   });
 
