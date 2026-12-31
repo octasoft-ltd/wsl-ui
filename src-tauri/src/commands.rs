@@ -141,14 +141,20 @@ pub async fn stop_distribution(name: String) -> Result<(), String> {
 pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<String>, String> {
     validate_distro_name(&name).map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
-        settings::mutate_settings(|s| {
-            s.keep_alive_distros =
-                crate::keepalive::with_enabled(s.keep_alive_distros.clone(), &name, enabled);
-        })?;
-
-        if enabled {
-            let epoch = crate::keepalive::capture_epoch(&name);
-            let result = (|| -> Result<(), String> {
+        crate::keepalive::apply_toggle(
+            &name,
+            enabled,
+            |value| {
+                settings::mutate_settings(|s| {
+                    s.keep_alive_distros = crate::keepalive::with_enabled(
+                        std::mem::take(&mut s.keep_alive_distros),
+                        &name,
+                        value,
+                    );
+                })
+                .map(|_| ())
+            },
+            |epoch| {
                 let distros = WslService::list_distributions()
                     .map_err(AppError::from)
                     .map_err(String::from)?;
@@ -164,18 +170,8 @@ pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<St
                     crate::keepalive::keep_alive(&name, distro.id.as_deref(), epoch)?;
                 }
                 Ok(())
-            })();
-            if let Err(err) = result {
-                // Undo only this distro's entry; concurrent changes stay intact.
-                let _ = settings::mutate_settings(|s| {
-                    s.keep_alive_distros =
-                        crate::keepalive::with_enabled(s.keep_alive_distros.clone(), &name, false);
-                });
-                return Err(err);
-            }
-        } else {
-            crate::keepalive::release(&name);
-        }
+            },
+        )?;
 
         Ok(settings::get_settings().keep_alive_distros)
     })

@@ -142,6 +142,35 @@ pub(crate) fn with_enabled(mut list: Vec<String>, distro: &str, enabled: bool) -
     list
 }
 
+/// Apply one switch change. Saving first lets the poll and the explicit
+/// attach share the same enabled check.
+pub(crate) fn apply_toggle(
+    distro: &str,
+    enabled: bool,
+    mut save: impl FnMut(bool) -> Result<(), String>,
+    attach_if_running: impl FnOnce(Epoch) -> Result<(), String>,
+) -> Result<(), String> {
+    save(enabled)?;
+    if !enabled {
+        release(distro);
+        return Ok(());
+    }
+    if let Err(err) = attach_if_running(capture_epoch(distro)) {
+        // A poll could have attached while the command was listing WSL
+        // distributions. Remove its session and invalidate in-flight polls,
+        // even if the preference could not be reverted on disk.
+        let rollback = save(false);
+        release(distro);
+        if let Err(save_err) = rollback {
+            return Err(format!(
+                "{err}. Could not turn off Keep running in settings: {save_err}"
+            ));
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
 /// Follow a successful distribution rename: the saved keep-alive choice must
 /// move from the old name to the new one. A duplicate new name is collapsed.
 pub(crate) fn renamed(list: Vec<String>, old_name: &str, new_name: &str) -> Vec<String> {
@@ -437,6 +466,45 @@ mod tests {
     }
 
     #[test]
+    fn failed_enable_cancels_the_concurrent_poll_and_preserves_other_switches() {
+        let name = "Failed-Enable";
+        let mut saved = vec!["Debian".to_owned()];
+        let mut poll = None;
+        let error = apply_toggle(
+            name,
+            true,
+            |enabled| {
+                saved = with_enabled(std::mem::take(&mut saved), name, enabled);
+                Ok(())
+            },
+            |_| {
+                poll = Some(capture_epoch("failed-enable"));
+                Err("List timed out".into())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error, "List timed out");
+        assert_eq!(saved, ["Debian"]);
+        assert_ne!(capture_epoch(name).local, poll.unwrap().local);
+    }
+
+    #[test]
+    fn rollback_write_failure_still_invalidates_the_pending_attach() {
+        let name = "Failed-Rollback";
+        let before = capture_epoch(name);
+        let error = apply_toggle(
+            name,
+            true,
+            |enabled| enabled.then_some(()).ok_or_else(|| "Disk full".into()),
+            |_| Err("Cannot start session".into()),
+        )
+        .unwrap_err();
+        assert!(error.contains("Cannot start session"));
+        assert!(error.contains("Disk full"));
+        assert_ne!(capture_epoch(name).local, before.local);
+    }
+
+    #[test]
     fn with_enabled_adds_without_duplicates() {
         let list = with_enabled(vec![], "Ubuntu", true);
         assert_eq!(list, vec!["Ubuntu"]);
@@ -513,8 +581,29 @@ mod tests {
             .unwrap();
         assert!(!is_enabled(&name));
         assert!(KEEP_ALIVE.lock().unwrap().is_empty());
+
+        // Emulate a poll completing during an enable whose own query
+        // subsequently fails. Exercise the actual WSL client and rollback.
+        let failed = apply_toggle(
+            &name,
+            true,
+            |enabled| {
+                settings::mutate_settings(|s| {
+                    s.keep_alive_distros = with_enabled(Vec::new(), &name, enabled);
+                })
+                .map(|_| ())
+            },
+            |_| {
+                reconcile(&before_stop, &capture_enabled_epochs());
+                assert!(KEEP_ALIVE.lock().unwrap().contains_key(&name_key(&name)));
+                Err("List timed out".into())
+            },
+        );
+        assert_eq!(failed.unwrap_err(), "List timed out");
+        assert!(!is_enabled(&name));
+        assert!(KEEP_ALIVE.lock().unwrap().is_empty());
         tokio::time::sleep(Duration::from_secs(25)).await;
-        assert!(!running(), "disabling the switch must let WSL idle again");
+        assert!(!running(), "rollback must let WSL idle again");
     }
 
     #[test]
