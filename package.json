@@ -53,7 +53,11 @@
     },
     "mocha": {
       "serialize-javascript": "^7.1.2"
-    }
+    },
+    "glob@<15.0.14": "^15.0.20",
+    "minimatch@<11.0.8": "^11.0.31",
+    "css-what@<8.1.0": "^8.1.0",
+    "parse5@<8.1.1": "^8.1.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
