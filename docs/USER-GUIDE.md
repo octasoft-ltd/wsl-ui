@@ -415,16 +415,16 @@ Mount VHD files or physical disks into WSL.
 
 ## Pending Configuration Changes
 
-Some `.wslconfig` changes (memory, processors, networking mode, GUI applications, etc.) only take effect after a full WSL restart (`wsl --shutdown`). WSL UI polls the running WSL state against your saved config every 60 seconds and surfaces a **warning notification** when they don't match:
+Some `.wslconfig` changes, including memory, processors and networking mode, only take effect after WSL restarts. While polling is active, WSL UI checks every 60 seconds whether the file was saved after the WSL 2 virtual machine started. On systems without a named `vmmemWSL` process it uses the oldest `wslhost.exe` in your Windows session as an estimate. Even saving the file without changing a setting can trigger this warning.
 
 > **WSL Config Pending Restart** — Your .wslconfig has changes that require WSL restart to take effect. Run `wsl --shutdown` to apply.
 
-The notification stays visible until the changes are applied. You can:
+Save your work first. Shutting down WSL stops all running distributions, including those used by other applications. You can then choose either method.
 
 - Run `wsl --shutdown` from PowerShell or Command Prompt, or
 - Use **Force Shutdown WSL** from the status bar's WSL menu
 
-Once the running state matches the saved config, the notification clears automatically. If you dismiss it manually, it will reappear on the next poll if changes are still pending.
+The warning clears on the next successful check after the VM stops or restarts. Opening a new terminal leaves it in place. If you dismiss it manually, it will reappear on the next poll if changes are still pending.
 
 ---
 

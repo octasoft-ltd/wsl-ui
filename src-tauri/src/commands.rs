@@ -629,92 +629,66 @@ pub fn check_wsl_config_timeouts() -> WslConfigStatus {
     parse_wsl_config_timeouts(&content)
 }
 
-/// Check if .wslconfig has pending changes that require WSL restart
-/// Compares the config file modification time with the earliest WSL process start time
+fn config_pending_status(
+    modified: Option<chrono::DateTime<chrono::Utc>>,
+    started: Option<chrono::DateTime<chrono::Utc>>,
+) -> WslConfigPendingStatus {
+    WslConfigPendingStatus {
+        pending_restart: matches!((modified, started), (Some(edit), Some(boot)) if edit > boot),
+        config_modified: modified.map(|t| t.to_rfc3339()),
+        wsl_started: started.map(|t| t.to_rfc3339()),
+    }
+}
+
+/// Prefer the lifetime of the utility VM. On older systems the oldest
+/// wslhost in this session is the closest available approximation.
+fn vm_start_from_processes(output: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
+    let mut vm = None;
+    let mut host = None;
+    for line in output.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let (name, timestamp) = line.split_once(' ').ok_or("Missing WSL process creation time")?;
+        let oldest = match name.to_ascii_lowercase().as_str() {
+            "vmmemwsl" => &mut vm,
+            "wslhost.exe" => &mut host,
+            _ => continue,
+        };
+        let time = chrono::DateTime::parse_from_rfc3339(timestamp)
+            .map_err(|_| "Invalid WSL process creation time")?
+            .with_timezone(&chrono::Utc);
+        *oldest = Some(time.min(oldest.unwrap_or(time)));
+    }
+    Ok(vm.or(host))
+}
+
+/// Check whether .wslconfig was modified after the current WSL2 VM booted.
+/// A failed query must not dismiss an existing restart notification.
 #[tauri::command]
 pub async fn check_wsl_config_pending() -> Result<WslConfigPendingStatus, String> {
-    use std::fs;
-
-    tokio::task::spawn_blocking(|| {
-        let wslconfig_path = utils::get_user_profile().join(".wslconfig");
-
-        // Get config file modification time
-        let config_modified = match fs::metadata(&wslconfig_path) {
-            Ok(metadata) => match metadata.modified() {
-                Ok(time) => Some(time),
-                Err(_) => None,
-            },
-            Err(_) => {
-                // No config file exists, so no pending changes
-                return Ok(WslConfigPendingStatus {
-                    pending_restart: false,
-                    config_modified: None,
-                    wsl_started: None,
-                });
-            }
-        };
-
-        // Get earliest WSL process start time via PowerShell
-        let ps_output = utils::hidden_command("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "(Get-Process -Name 'wsl' -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1).StartTime.ToString('o')",
-            ])
-            .output()
-            .map_err(|e| format!("Failed to query WSL process: {}", e))?;
-
-        let wsl_started_str = String::from_utf8_lossy(&ps_output.stdout).trim().to_string();
-
-        if wsl_started_str.is_empty() {
-            // No WSL process running, so no pending changes to worry about
-            return Ok(WslConfigPendingStatus {
-                pending_restart: false,
-                config_modified: config_modified.map(|t| {
-                    chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339()
-                }),
-                wsl_started: None,
-            });
+    if is_mock_mode() {
+        return Ok(config_pending_status(None, None));
+    }
+    let path = utils::get_user_profile().join(".wslconfig");
+    let modified = match tokio::fs::metadata(path).await {
+        Ok(metadata) => metadata.modified().map_err(|e| e.to_string())?.into(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(config_pending_status(None, None));
         }
+        Err(e) => return Err(format!("Failed to check .wslconfig: {e}")),
+    };
 
-        // Parse WSL start time
-        let wsl_started = match chrono::DateTime::parse_from_rfc3339(&wsl_started_str) {
-            Ok(dt) => dt.with_timezone(&chrono::Utc),
-            Err(_) => {
-                log::warn!("Failed to parse WSL start time: {}", wsl_started_str);
-                return Ok(WslConfigPendingStatus {
-                    pending_restart: false,
-                    config_modified: config_modified.map(|t| {
-                        chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339()
-                    }),
-                    wsl_started: Some(wsl_started_str),
-                });
-            }
-        };
-
-        // Compare times
-        let config_modified_dt = config_modified.map(|t| chrono::DateTime::<chrono::Utc>::from(t));
-        let pending_restart = match config_modified_dt {
-            Some(config_dt) => config_dt > wsl_started,
-            None => false,
-        };
-
-        if pending_restart {
-            log::info!(
-                "WSL config has pending changes: config modified at {:?}, WSL started at {}",
-                config_modified_dt,
-                wsl_started
-            );
-        }
-
-        Ok(WslConfigPendingStatus {
-            pending_restart,
-            config_modified: config_modified_dt.map(|t| t.to_rfc3339()),
-            wsl_started: Some(wsl_started.to_rfc3339()),
-        })
-    })
-    .await
-    .map_err(|e| format!("Task failed: {}", e))?
+    let mut command = tokio::process::Command::from(utils::hidden_command("powershell"));
+    command.kill_on_drop(true).args([
+        "-NoProfile", "-NonInteractive", "-Command", include_str!("wsl/vm_start.ps1"),
+    ]);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(10), command.output())
+        .await
+        .map_err(|_| "WSL VM start time query timed out")?
+        .map_err(|e| format!("Failed to query WSL VM start time: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("WSL VM start time query failed ({})", output.status));
+    }
+    let started = vm_start_from_processes(&String::from_utf8_lossy(&output.stdout))?;
+    Ok(config_pending_status(Some(modified), started))
 }
 
 /// Open RDP connection using mstsc.exe
@@ -2466,13 +2440,52 @@ mod port_hex_conversion_tests {
 mod config_pending_comparison_tests {
     use chrono::{DateTime, Utc, TimeZone};
 
-    /// Helper to determine if config changes are pending restart
-    /// Config modified after WSL started = pending restart
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "requires running WSL2 and a test profile with .wslconfig dated between VM boot and the oldest client"]
+    async fn native_vm_predates_config_and_clients() {
+        assert!(crate::utils::get_user_profile().ends_with("wsl-ui-test-profile"));
+        let status = super::check_wsl_config_pending().await.unwrap();
+        assert!(status.pending_restart, "missed a post-boot edit: {status:?}");
+        assert!(status.wsl_started.is_some());
+    }
+
+    // Exercise the same comparison that builds the Tauri response.
     fn is_pending_restart(config_modified: Option<DateTime<Utc>>, wsl_started: Option<DateTime<Utc>>) -> bool {
-        match (config_modified, wsl_started) {
-            (Some(config_dt), Some(wsl_dt)) => config_dt > wsl_dt,
-            _ => false,
-        }
+        super::config_pending_status(config_modified, wsl_started).pending_restart
+    }
+
+    #[test]
+    fn utility_vm_survives_client_churn_and_distro_restarts() {
+        let started = super::vm_start_from_processes(
+            "wslservice.exe 2024-01-14T11:00:00Z\r\n\
+             wsl.exe 2024-01-15T12:00:00Z\r\n\
+             wslhost.exe 2024-01-15T11:00:00Z\r\n\
+             VmmemWSL 2024-01-15T10:00:00+01:00\r\n",
+        ).unwrap();
+        assert_eq!(started, Some(Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap()));
+        assert!(is_pending_restart(Some(Utc.with_ymd_and_hms(2024, 1, 15, 10, 0, 0).unwrap()), started));
+    }
+
+    #[test]
+    fn oldest_wslhost_is_a_fallback_on_older_windows() {
+        let started = super::vm_start_from_processes(
+            "wslhost.exe 2024-01-15T10:00:00Z\nwslhost.exe 2024-01-15T09:00:00Z",
+        ).unwrap();
+        assert_eq!(started, Some(Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap()));
+    }
+
+    #[test]
+    fn clients_and_unrelated_vms_do_not_keep_the_warning_alive() {
+        assert_eq!(super::vm_start_from_processes("").unwrap(), None);
+        assert_eq!(super::vm_start_from_processes(
+            "wsl.exe 2024-01-15T10:00:00Z\nvmmem 2024-01-12T08:00:00Z",
+        ).unwrap(), None);
+    }
+
+    #[test]
+    fn malformed_timestamps_do_not_clear_an_existing_warning() {
+        assert!(super::vm_start_from_processes("vmmemWSL unknown").is_err());
     }
 
     #[test]
