@@ -117,6 +117,8 @@ Apply this section to changes involving `QuickActionsMenu`, `QuickActionsPopup`,
 
 ## 5. Regression review
 
+- [ ] For polling, tray or status indicator changes, repeat the [Windows desktop measurements](DESKTOP-PERFORMANCE.md) and compare the same scenarios.
+
 - [ ] Existing user flows affected by the change were exercised manually or by automated tests.
 - [ ] No console errors, unhandled promise rejections, or React warnings appear during the relevant test run.
 - [ ] No new capability permissions are broader than necessary.
