@@ -733,6 +733,12 @@ export async function focusMainWindow(): Promise<void> {
       .then(() => null).catch((error: unknown) => String(error));
   }) as string | null;
   if (focusError) throw new Error(`Failed to focus main window: ${focusError}`);
+  // setFocus resolves when Windows accepts the request. Wait for the
+  // native focus change before sending a click to the underlying WebView.
+  await browser.waitUntil(async () => browser.execute(async () => {
+    // @ts-expect-error - Tauri global API is enabled for the desktop application.
+    return window.__TAURI__.window.getCurrentWindow().isFocused();
+  }), { timeout: 3000, interval: 100, timeoutMsg: "Main window did not receive native focus" });
 }
 
 /** Switch to the persistent Quick Actions popup WebView. */

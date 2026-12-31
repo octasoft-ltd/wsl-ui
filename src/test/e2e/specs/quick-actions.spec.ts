@@ -22,6 +22,14 @@ import { setupHooks, actions } from "../base";
 describe("Quick Actions Menu", () => {
   setupHooks.standard();
 
+  // The popup is a persistent native window. Close it before the next
+  // test reloads the main WebView and discards the old focus listeners.
+  afterEach(async () => {
+    if (await browser.getTitle() === "WSL UI Popup") {
+      await actions.closeQuickActionsMenu();
+    }
+  });
+
   /**
    * Helper to close menu by clicking outside.
    * This is specific to this test file for verifying click-outside behavior.
@@ -62,6 +70,57 @@ describe("Quick Actions Menu", () => {
 
       const quickActionsButton = await $(selectors.distroCardByName("Ubuntu")).$(selectors.quickActionsButton);
       expect(await quickActionsButton.getAttribute("aria-expanded")).toBe("false");
+    });
+  });
+
+  describe("Accessibility scaling", () => {
+    it("keeps status icons visible in a narrow WebView", async () => {
+      await actions.openManageSubmenu("Ubuntu");
+      const fits = await browser.execute(() => {
+        const root = document.getElementById("popup-root")!;
+        const previous = root.style.width;
+        try {
+          // The 260px popup has about 173 CSS pixels at 150% text scaling.
+          root.style.width = "173px";
+          const indicators = root.querySelectorAll('[data-testid^="requires-"]');
+          const bounds = root.getBoundingClientRect();
+          return indicators.length > 0 && root.scrollWidth <= root.clientWidth &&
+            Array.from(indicators).every((icon) => {
+              const rect = icon.getBoundingClientRect();
+              return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right;
+            });
+        } finally {
+          root.style.width = previous;
+        }
+      });
+      expect(fits).toBe(true);
+    });
+
+    it("scrolls the last disk usage line above the dialog edge with large text", async () => {
+      await actions.openQuickActionsMenu("Ubuntu");
+      await $(selectors.quickAction("custom-disk-usage")).click();
+      await switchToMainWindow();
+      await $('[role="dialog"] pre').waitForDisplayed({ timeout: 5000 });
+      const visible = await browser.execute(async () => {
+        const root = document.documentElement;
+        const pre = document.querySelector<HTMLElement>('[role="dialog"] pre')!;
+        const body = pre.parentElement!;
+        const frame = body.parentElement!;
+        const originalSize = root.style.fontSize;
+        const originalOutput = pre.textContent;
+        try {
+          // Keep the mock deterministic on both 720p and larger displays.
+          root.style.fontSize = Math.max(24, window.innerHeight / 30) + "px";
+          pre.textContent = "/dev/sda  100G  35G  65G  35%  /mnt/data\n".repeat(80) + "last line";
+          await Promise.all(frame.getAnimations().map((animation) => animation.finished));
+          body.scrollTop = body.scrollHeight;
+          return body.scrollTop > 0 && pre.getBoundingClientRect().bottom <= frame.getBoundingClientRect().bottom;
+        } finally {
+          root.style.fontSize = originalSize;
+          pre.textContent = originalOutput;
+        }
+      });
+      expect(visible).toBe(true);
     });
   });
 

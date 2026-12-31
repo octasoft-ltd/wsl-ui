@@ -6,6 +6,7 @@ const popupMocks = vi.hoisted(() => ({
   emitTo: vi.fn().mockResolvedValue(undefined),
   getByLabel: vi.fn().mockResolvedValue(null),
   hide: vi.fn().mockResolvedValue(undefined),
+  innerSize: vi.fn(),
   listeners: new Map<string, (event: { payload: unknown }) => void>(),
   setFocus: vi.fn().mockResolvedValue(undefined),
   setPosition: vi.fn().mockResolvedValue(undefined),
@@ -34,6 +35,7 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
   getCurrentWindow: () => ({
     innerPosition: vi.fn().mockResolvedValue({ x: -1800, y: 100 }),
+    innerSize: popupMocks.innerSize,
     scaleFactor: vi.fn().mockResolvedValue(1),
   }),
   LogicalPosition: class LogicalPosition {
@@ -81,6 +83,7 @@ describe("usePopupWindow", () => {
     popupMocks.emitTo.mockClear();
     popupMocks.getByLabel.mockClear();
     popupMocks.hide.mockClear();
+    popupMocks.innerSize.mockResolvedValue({ width: window.innerWidth, height: window.innerHeight });
     popupMocks.listeners.clear();
     popupMocks.setFocus.mockClear();
     popupMocks.setPosition.mockClear();
@@ -128,9 +131,14 @@ describe("usePopupWindow", () => {
       (call) => call[1] === "popup-init",
     )?.[2] as { sessionId: string };
 
+    // WebView2 can scale the CSS viewport separately from the monitor DPI.
+    // The second open reuses the native window at 150% accessibility size.
+    popupMocks.innerSize.mockResolvedValue({ width: window.innerWidth * 1.5, height: window.innerHeight * 1.5 });
     await act(async () => {
       await result.current.open({ payload: { distro: "Debian" } });
     });
+    expect(popupMocks.setSize).toHaveBeenLastCalledWith({ width: 390, height: 480 });
+    expect(popupMocks.setPosition).toHaveBeenLastCalledWith({ x: -1650, y: 194 });
     const initCalls = popupMocks.emitTo.mock.calls.filter((call) => call[1] === "popup-init");
     const secondInitPayload = initCalls[initCalls.length - 1]?.[2] as { sessionId: string };
 
