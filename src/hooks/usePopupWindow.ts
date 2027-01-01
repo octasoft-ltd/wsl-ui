@@ -199,6 +199,7 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
           persistentPopupWindow = { ...persistentPopupWindow, webviewReady: true };
         }
         void sendPopupData().catch((error) => {
+          if (!isCurrentOpenRequest()) return;
           logger.error("Failed to initialize popup window", "usePopupWindow", error);
           hide();
         });
@@ -229,9 +230,14 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
           return;
         }
         persistentPopupWindow?.window.show()
-          .then(() => persistentPopupWindow?.window.setFocus())
-          .then(() => setIsOpen(true))
+          .then(() => {
+            if (isCurrentOpenRequest()) return persistentPopupWindow?.window.setFocus();
+          })
+          .then(() => {
+            if (isCurrentOpenRequest()) setIsOpen(true);
+          })
           .catch((error) => {
+            if (!isCurrentOpenRequest()) return;
             logger.error("Failed to show popup window", "usePopupWindow", error);
             hide();
           });
@@ -310,7 +316,7 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
 
   useEffect(() => () => {
     if (activeTokenRef.current) {
-      hide();
+      hide(false);
     }
   }, [hide]);
 

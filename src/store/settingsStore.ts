@@ -8,7 +8,47 @@ import { useDistroStore } from "./distroStore";
 import { wslService } from "../services/wslService";
 import { useNotificationStore } from "./notificationStore";
 import { registerSettingsReloader } from "./settingsSync";
+import type { Distribution } from "../types/distribution";
 import i18n from "../i18n";
+
+type KeepAliveTarget = Pick<Distribution, "name" | "id">;
+type KeepAliveChoices = Pick<AppSettings, "keepAliveDistros" | "keepAliveDistroIds">;
+
+// Only the latest read may publish its result. Protect both representations
+// of switches changed while that read is in progress, even after they settle.
+let activeRead: KeepAliveTarget[] | undefined;
+
+export function sameKeepAliveTarget(a: KeepAliveTarget, b: KeepAliveTarget) {
+  return a.name.toLowerCase() === b.name.toLowerCase()
+    || (!!a.id && a.id.toLowerCase() === b.id?.toLowerCase());
+}
+
+function mergeKeepAliveChoices(
+  base: Partial<KeepAliveChoices>, overrides: KeepAliveChoices, targets: KeepAliveTarget[],
+): KeepAliveChoices {
+  function merge(key: keyof KeepAliveChoices, field: keyof KeepAliveTarget) {
+    const current = base[key] ?? [];
+    if (!targets.length) return current;
+    const keys = new Set(targets.map((target) => target[field]?.toLowerCase()));
+    const matches = (value: string) => keys.has(value.toLowerCase());
+    const previous = current.filter(matches);
+    const next = overrides[key].filter(matches);
+    if (previous.length === next.length && previous.every((value, index) => value === next[index])) return current;
+    return [...current.filter((value) => !matches(value)), ...next];
+  }
+  return {
+    keepAliveDistros: merge("keepAliveDistros", "name"),
+    keepAliveDistroIds: merge("keepAliveDistroIds", "id"),
+  };
+}
+
+function withDashboardChoices(settings: AppSettings, current: KeepAliveChoices): AppSettings {
+  return {
+    ...settings,
+    keepAliveDistros: current.keepAliveDistros,
+    keepAliveDistroIds: current.keepAliveDistroIds,
+  };
+}
 
 interface SettingsStore {
   settings: AppSettings;
@@ -18,14 +58,14 @@ interface SettingsStore {
   /** True after loadSettings has completed at least once */
   hasLoaded: boolean;
   /** Distros whose keep-alive toggle request is in flight */
-  keepAlivePending: string[];
+  keepAlivePending: KeepAliveTarget[];
 
   // Actions
   loadSettings: () => Promise<void>;
   saveSettings: (settings: AppSettings) => Promise<void>;
   updateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => Promise<void>;
   /** Toggle "Keep running" for a distribution and persist the choice */
-  setKeepAliveDistro: (name: string, enabled: boolean) => Promise<void>;
+  setKeepAliveDistro: (name: string, id: string | undefined, enabled: boolean) => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
@@ -38,13 +78,17 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   loadSettings: async () => {
     debug("[SettingsStore] Loading settings");
+    const protectedTargets = [...get().keepAlivePending];
+    activeRead = protectedTargets;
     set({ isLoading: true, error: null });
     try {
       const loaded = await invoke<Partial<AppSettings>>("get_settings");
+      if (activeRead !== protectedTargets) return;
       // Merge with defaults to ensure new fields have values
       const settings: AppSettings = {
         ...DEFAULT_SETTINGS,
         ...loaded,
+        ...mergeKeepAliveChoices(loaded, get().settings, protectedTargets),
         // Deep merge for nested objects
         pollingIntervals: {
           ...DEFAULT_SETTINGS.pollingIntervals,
@@ -72,9 +116,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       debug(`[SettingsStore] Loaded locale: ${settings.locale ?? "(undefined, will use auto)"}`);
       set({ settings, isLoading: false, hasLoaded: true });
     } catch (error) {
+      if (activeRead !== protectedTargets) return;
       logger.error("Failed to load settings:", "SettingsStore", error);
-      // Use defaults if loading fails
-      set({ settings: DEFAULT_SETTINGS, isLoading: false, hasLoaded: true });
+      // The initial state already contains defaults. Preserve known settings on reload.
+      set({ isLoading: false, hasLoaded: true });
+    } finally {
+      if (activeRead === protectedTargets) activeRead = undefined;
     }
   },
 
@@ -86,11 +133,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const oldWslPath = get().settings.executablePaths.wsl;
 
     try {
-      await invoke("save_settings", { settings });
+      await invoke("save_settings", { settings: withDashboardChoices(settings, get().settings) });
       info("[SettingsStore] Settings saved successfully");
       // Only the dashboard toggle (or a rename/delete) owns these choices.
       set((state) => ({
-        settings: { ...settings, keepAliveDistros: state.settings.keepAliveDistros },
+        settings: withDashboardChoices(settings, state.settings),
         isSaving: false,
       }));
 
@@ -116,35 +163,55 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     await get().saveSettings(newSettings);
   },
 
-  setKeepAliveDistro: async (name: string, enabled: boolean) => {
-    if (get().keepAlivePending.includes(name)) return;
-    set((state) => ({ keepAlivePending: [...state.keepAlivePending, name] }));
-    debug(`[SettingsStore] Setting keep-alive for ${name}: ${enabled}`);
+  setKeepAliveDistro: async (name, id, enabled) => {
+    const target = { name, id };
+    if (get().keepAlivePending.some((pending) => sameKeepAliveTarget(pending, target))) return;
+    activeRead?.push(target);
+    set((state) => ({ keepAlivePending: [...state.keepAlivePending, target] }));
+
+    const syncChoice = (choices: KeepAliveChoices, targets: KeepAliveTarget[]) => {
+      set(({ settings }) => ({ settings: { ...settings, ...mergeKeepAliveChoices(settings, choices, targets) } }));
+    };
     try {
-      const saved = await wslService.setKeepAliveDistro(name, enabled);
-      // Responses for different switches can arrive out of order. Only apply
-      // the entry this request owns, preserving any newer unrelated changes.
-      const matches = (item: string) => item.toLowerCase() === name.toLowerCase();
-      set((state) => {
-        const others = state.settings.keepAliveDistros.filter((item) => !matches(item));
-        const updated = saved.find(matches);
-        return { settings: { ...state.settings, keepAliveDistros: updated ? [...others, updated] : others } };
-      });
-      // Refresh so a distribution whose session was just attached (and any
-      // state change) shows up immediately even with automatic polling off.
-      await useDistroStore.getState().fetchDistros();
-    } catch (error) {
-      logger.error(`Failed to set keep-alive for ${name}:`, "SettingsStore", error);
-      const message = error instanceof Error ? error.message : String(error);
-      set({ error: message });
-      useNotificationStore.getState().addNotification({
-        type: "error",
-        title: i18n.t("dashboard:card.keepAlive"),
-        message,
-      });
+      let failure: string | undefined;
+      let recovery: Promise<KeepAliveChoices | undefined> | undefined;
+      try {
+        await wslService.setKeepAliveDistro(name, id, enabled);
+        if (!id) throw new Error(`Could not verify the registration of '${name}'.`);
+        // A successful write pins the choice to this ID and retires the old name.
+        syncChoice({ keepAliveDistros: [], keepAliveDistroIds: enabled ? [id] : [] }, [target]);
+      } catch (error) {
+        logger.error(`Failed to set keep-alive for ${name}:`, "SettingsStore", error);
+        failure = error instanceof Error ? error.message : String(error);
+        recovery = invoke<KeepAliveChoices>("get_settings").catch((readError) => {
+          logger.error(`Could not verify keep-alive for ${name}:`, "SettingsStore", readError);
+          return undefined;
+        });
+      }
+
+      // A stale card can be the reason the command failed. Refresh even if
+      // automatic polling is off, and reconcile only the affected registration.
+      const [saved] = await Promise.all([recovery, useDistroStore.getState().fetchDistros(true)]);
+      const inventory = useDistroStore.getState();
+      if (saved) {
+        const current = inventory.distributions.filter((d) => sameKeepAliveTarget(target, d));
+        activeRead?.push(...current);
+        syncChoice(saved, [target, ...current]);
+      }
+      if (failure !== undefined) {
+        set({ error: failure });
+        // An identical inventory failure already has a banner with timeout guidance.
+        if (inventory.error !== failure) {
+          useNotificationStore.getState().addNotification({
+            type: "error",
+            title: i18n.t("dashboard:card.keepAlive"),
+            message: failure,
+          });
+        }
+      }
     } finally {
       set((state) => ({
-        keepAlivePending: state.keepAlivePending.filter((n) => n !== name),
+        keepAlivePending: state.keepAlivePending.filter((pending) => pending !== target),
       }));
     }
   },
@@ -156,7 +223,32 @@ if (typeof window !== "undefined") {
     useSettingsStore;
 }
 
-registerSettingsReloader(() => useSettingsStore.getState().loadSettings());
+registerSettingsReloader(async (change) => {
+  if (!change) return useSettingsStore.getState().loadSettings();
+  activeRead?.push(change);
+  if (change.kind !== "verify") {
+    // Mirror the completed operation if the authoritative read below fails.
+    // A rename preserves the GUID and pins any legacy choice to it.
+    useSettingsStore.setState(({ settings }) => {
+      const names = settings.keepAliveDistros.filter((name) => name.toLowerCase() !== change.name.toLowerCase());
+      let ids = settings.keepAliveDistroIds;
+      const matches = (id: string) => id.toLowerCase() === change.id?.toLowerCase();
+      if (change.kind === "delete") {
+        ids = ids.filter((id) => !matches(id));
+      } else if (change.kind === "rename" && names.length < settings.keepAliveDistros.length && !ids.some(matches)) {
+        ids = [...ids, change.id];
+      }
+      return { settings: { ...settings, keepAliveDistros: names, keepAliveDistroIds: ids } };
+    });
+  }
+  // A rename or deletion cannot own a settings edit or a different switch.
+  const saved = await invoke<KeepAliveChoices>("get_settings");
+  activeRead?.push(change);
+  useSettingsStore.setState(({ settings, keepAlivePending }) => {
+    if (keepAlivePending.some((target) => sameKeepAliveTarget(target, change))) return {};
+    return { settings: { ...settings, ...mergeKeepAliveChoices(settings, saved, [change]) } };
+  });
+});
 
 
 

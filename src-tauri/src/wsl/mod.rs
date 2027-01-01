@@ -11,7 +11,7 @@
 //! - Version information
 
 mod core;
-pub(crate) use core::list_running_distribution_names;
+pub(crate) use core::{distribution_is_running, list_running_distribution_names};
 pub mod distro_sources;
 pub mod executor;
 mod import_export;

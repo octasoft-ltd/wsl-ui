@@ -3,7 +3,11 @@
  * import cycle (distroStore → settingsStore → distroStore).
  */
 
-type SettingsReloader = () => Promise<void>;
+export type RegistrationChange =
+  | { kind: "rename"; name: string; id: string }
+  | { kind: "delete" | "verify"; name: string; id?: string };
+
+type SettingsReloader = (change?: RegistrationChange) => Promise<void>;
 
 let reloader: SettingsReloader | null = null;
 
@@ -13,6 +17,6 @@ export function registerSettingsReloader(fn: SettingsReloader): void {
 }
 
 /** Ask the settings store to reload settings from the backend. */
-export async function reloadSettings(): Promise<void> {
-  await reloader?.();
+export async function reloadSettings(change?: RegistrationChange): Promise<void> {
+  await reloader?.(change);
 }

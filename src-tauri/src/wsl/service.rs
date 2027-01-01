@@ -44,8 +44,8 @@ impl WslService {
     }
 
     /// Delete/unregister a WSL distribution
-    pub fn delete_distribution(name: &str) -> Result<(), WslError> {
-        core::delete_distribution(name)
+    pub fn delete_distribution(name: &str, id: Option<&str>) -> Result<(), WslError> {
+        core::delete_distribution(name, id)
     }
 
     /// Shutdown all WSL distributions
@@ -232,7 +232,7 @@ impl WslService {
     /// Get resource usage for a specific running distribution
     #[allow(dead_code)]
     pub fn get_distro_resource_usage(name: &str) -> Result<DistroResourceUsage, WslError> {
-        resources::get_distro_resource_usage(name)
+        resources::get_distro_resource_usage(name, None)
     }
 
     /// Get complete resource usage stats including per-distro breakdown
@@ -252,7 +252,7 @@ impl WslService {
 
         for distro in distributions {
             if distro.state == crate::wsl::DistroState::Running {
-                if let Ok(usage) = resources::get_distro_resource_usage(&distro.name) {
+                if let Ok(usage) = resources::get_distro_resource_usage(&distro.name, distro.id.as_deref()) {
                     distro_usage.push(usage);
                 }
             }

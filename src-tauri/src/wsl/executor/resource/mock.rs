@@ -57,7 +57,7 @@ impl ResourceMonitor for MockResourceMonitor {
         Some(8 * 1024 * 1024 * 1024)
     }
 
-    fn get_distro_resource_usage(&self, distro: &str) -> Result<DistroResourceUsage, WslError> {
+    fn get_distro_resource_usage(&self, distro: &str, _id: Option<&str>) -> Result<DistroResourceUsage, WslError> {
         debug!("Mock: get_distro_resource_usage for '{}'", distro);
 
         // Check if distro exists and is running using the WSL mock state
@@ -97,8 +97,7 @@ impl ResourceMonitor for MockResourceMonitor {
 
         // If we have a WSL mock, use its distro list
         if let Some(ref wsl_mock) = self.wsl_mock {
-            for (i, name) in wsl_mock.get_distro_names().iter().enumerate() {
-                let guid = format!("{{mock-guid-{:04}-0000-0000-{:012}}}", i, i);
+            for (name, guid) in wsl_mock.registrations() {
                 result.insert(name.clone(), DistroRegistryInfo {
                     id: guid,
                     

@@ -41,5 +41,6 @@
   "reviewPromptState": "pending",
   "reviewPromptLaunchCount": 0,
   "hasCompletedFirstInstall": false,
-  "keepAliveDistros": []
+  "keepAliveDistros": [],
+  "keepAliveDistroIds": []
 }

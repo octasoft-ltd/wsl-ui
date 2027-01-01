@@ -201,4 +201,33 @@ describe("usePopupWindow", () => {
     unmount();
     anchorElement.remove();
   });
+
+  it("drops late actions and focus when the owning card unmounts while showing the popup", async () => {
+    const anchorRef = { current: document.createElement("button") };
+    const onAction = vi.fn();
+    let finishShow!: () => void;
+    popupMocks.show.mockReturnValueOnce(new Promise<void>((resolve) => { finishShow = resolve; }));
+    const { result, unmount } = renderHook(() => usePopupWindow({
+      anchorRef, onAction, height: 320, width: 260, label: "quick-actions-popup",
+      popupType: "quick-actions", url: "/popup.html",
+    }));
+    await act(async () => {
+      await result.current.open();
+      dispatchPopupEvent("popup-ready", { popupType: "quick-actions" });
+    });
+    const { sessionId } = popupMocks.emitTo.mock.calls.find((call) => call[1] === "popup-init")![2];
+    const session = { sessionId, popupType: "quick-actions" };
+    const delayedAction = popupMocks.listeners.get("popup-action-selected")!;
+    dispatchPopupEvent("popup-content-ready", session);
+    expect(popupMocks.show).toHaveBeenCalledOnce();
+    unmount();
+    expect(popupMocks.hide).toHaveBeenCalledOnce();
+    expect(popupMocks.listeners.size).toBe(0);
+    await act(async () => {
+      delayedAction({ payload: { ...session, actionId: "restart" } });
+      finishShow();
+    });
+    expect(onAction).not.toHaveBeenCalled();
+    expect(popupMocks.setFocus).not.toHaveBeenCalled();
+  });
 });

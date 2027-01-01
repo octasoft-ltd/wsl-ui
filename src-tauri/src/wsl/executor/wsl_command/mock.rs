@@ -21,10 +21,19 @@ pub enum MockDistroState {
 /// Mock distribution data
 #[derive(Debug, Clone)]
 pub struct MockDistro {
+    // A registration outlives any changes to its position in the list.
+    registration: usize,
     pub name: String,
     pub state: MockDistroState,
     pub version: u8,
     pub is_default: bool,
+}
+
+impl MockDistro {
+    fn registration_id(&self) -> String {
+        let i = self.registration;
+        format!("{{mock-guid-{i:04}-0000-0000-{i:012}}}")
+    }
 }
 
 /// Error simulation configuration
@@ -61,6 +70,7 @@ pub struct ForceKillConfig {
 /// Internal mock state
 #[derive(Debug)]
 pub struct MockState {
+    next_registration: usize,
     pub distributions: Vec<MockDistro>,
     pub error_config: ErrorConfig,
     pub force_kill_config: ForceKillConfig,
@@ -70,9 +80,11 @@ pub struct MockState {
 impl Default for MockState {
     fn default() -> Self {
         Self {
+            next_registration: 7,
             distributions: vec![
                 // WSL 2 - Running - Store install (default)
                 MockDistro {
+                    registration: 0,
                     name: "Ubuntu".to_string(),
                     state: MockDistroState::Running,
                     version: 2,
@@ -80,6 +92,7 @@ impl Default for MockState {
                 },
                 // WSL 2 - Stopped - LXC install
                 MockDistro {
+                    registration: 1,
                     name: "Debian".to_string(),
                     state: MockDistroState::Stopped,
                     version: 2,
@@ -87,6 +100,7 @@ impl Default for MockState {
                 },
                 // WSL 2 - Stopped - Container install
                 MockDistro {
+                    registration: 2,
                     name: "Alpine".to_string(),
                     state: MockDistroState::Stopped,
                     version: 2,
@@ -94,6 +108,7 @@ impl Default for MockState {
                 },
                 // WSL 2 - Running - Download install
                 MockDistro {
+                    registration: 3,
                     name: "Ubuntu-22.04".to_string(),
                     state: MockDistroState::Running,
                     version: 2,
@@ -101,6 +116,7 @@ impl Default for MockState {
                 },
                 // WSL 2 - Stopped - Import
                 MockDistro {
+                    registration: 4,
                     name: "Fedora".to_string(),
                     state: MockDistroState::Stopped,
                     version: 2,
@@ -108,6 +124,7 @@ impl Default for MockState {
                 },
                 // WSL 1 - Stopped - Clone
                 MockDistro {
+                    registration: 5,
                     name: "Ubuntu-legacy".to_string(),
                     state: MockDistroState::Stopped,
                     version: 1,
@@ -115,6 +132,7 @@ impl Default for MockState {
                 },
                 // WSL 1 - Running - Unknown source
                 MockDistro {
+                    registration: 6,
                     name: "Arch".to_string(),
                     state: MockDistroState::Running,
                     version: 1,
@@ -198,10 +216,11 @@ impl MockWslExecutor {
             .unwrap_or(false)
     }
 
-    /// Get all distribution names
-    pub fn get_distro_names(&self) -> Vec<String> {
+    /// Match the initial IDs used by metadata fixtures without reassigning
+    /// them when an earlier distribution is removed.
+    pub fn registrations(&self) -> Vec<(String, String)> {
         let state = self.state.lock().unwrap();
-        state.distributions.iter().map(|d| d.name.clone()).collect()
+        state.distributions.iter().map(|d| (d.name.clone(), d.registration_id())).collect()
     }
 
     /// Rename a distribution in the mock state
@@ -212,24 +231,7 @@ impl MockWslExecutor {
 
         let mut state = self.state.lock().unwrap();
 
-        // Find distro by ID (mock uses index-based IDs)
-        // Parse the mock GUID format: {mock-guid-XXXX-0000-0000-000000000XXX}
-        // Extract the first 4-digit number after "{mock-guid-"
-        let index = if id.starts_with("{mock-guid-") {
-            id.strip_prefix("{mock-guid-")
-                .and_then(|s| s.get(0..4))
-                .and_then(|s| s.parse::<usize>().ok())
-        } else {
-            None
-        };
-
-        // Also try to find by name if ID parsing fails
-        let distro = if let Some(idx) = index {
-            state.distributions.get_mut(idx)
-        } else {
-            state.distributions.iter_mut().find(|d| d.name == id)
-        };
-
+        let distro = state.distributions.iter_mut().find(|d| id == d.registration_id() || d.name == id);
         match distro {
             Some(d) => {
                 if d.state == MockDistroState::Running {
@@ -521,7 +523,10 @@ openSUSE-Tumbleweed                    openSUSE Tumbleweed
 
         let mut state = self.state.lock().unwrap();
         let distro_name = name.unwrap_or(distro).to_string();
+        let registration = state.next_registration;
+        state.next_registration += 1;
         state.distributions.push(MockDistro {
+            registration,
             name: distro_name,
             state: MockDistroState::Stopped,
             version: 2,
@@ -543,7 +548,10 @@ openSUSE-Tumbleweed                    openSUSE Tumbleweed
         self.simulate_delay(2000);
 
         let mut state = self.state.lock().unwrap();
+        let registration = state.next_registration;
+        state.next_registration += 1;
         state.distributions.push(MockDistro {
+            registration,
             name: name.to_string(),
             state: MockDistroState::Stopped,
             version: version.unwrap_or(2),
@@ -825,6 +833,13 @@ Default Version: 2
         })
     }
 
+    fn exec_if_running(&self, distro: &str, id: Option<&str>, command: &str, _timeout_secs: u64) -> Result<CommandOutput, WslError> {
+        if !self.distro_is_running(distro) {
+            return Err(WslError::CommandFailed(format!("Distribution '{distro}' is stopped")));
+        }
+        self.exec(distro, id, command)
+    }
+
     fn exec_with_timeout(&self, distro: &str, id: Option<&str>, command: &str, _timeout_secs: u64) -> Result<CommandOutput, WslError> {
         // Just delegate to exec for mock - timeout doesn't matter in tests
         self.exec(distro, id, command)
@@ -923,6 +938,16 @@ SUPPORT_URL="https://aka.ms/cbl-mariner"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_neighbor_does_not_reassign_registration_ids() {
+        let executor = MockWslExecutor::new();
+        let saved = executor.registrations().into_iter().find(|(name, _)| name == "Fedora").unwrap();
+        assert!(executor.unregister("Alpine").unwrap().success);
+        assert!(executor.registrations().contains(&saved));
+        assert_eq!(executor.rename_distro(&saved.1, "Work").unwrap(), "Fedora");
+        assert!(executor.registrations().contains(&("Work".into(), saved.1)));
+    }
 
     #[test]
     fn test_list_output_format() {

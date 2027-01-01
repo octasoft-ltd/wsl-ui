@@ -5,8 +5,9 @@ import { CloneDialog } from './CloneDialog';
 import { RenameDialog } from './RenameDialog';
 import { wslService } from '../services/wslService';
 
+const renameDistro = vi.hoisted(() => vi.fn().mockResolvedValue('Ubuntu'));
 vi.mock('../store/distroStore', () => ({
-  useDistroStore: () => ({ distributions: [], fetchDistros: vi.fn().mockResolvedValue(undefined) }),
+  useDistroStore: () => ({ distributions: [], fetchDistros: vi.fn().mockResolvedValue(undefined), renameDistro }),
 }));
 vi.mock('../store/notificationStore', () => ({
   useNotificationStore: () => ({ addNotification: vi.fn() }),
@@ -16,7 +17,6 @@ vi.mock('../services/wslService', () => ({
     getDefaultDistroPath: vi.fn().mockResolvedValue('C:\\WSL\\Release-Test'),
     validateInstallPath: vi.fn().mockResolvedValue({ isValid: true }),
     cloneDistribution: vi.fn().mockResolvedValue(undefined),
-    renameDistribution: vi.fn().mockResolvedValue(undefined),
   },
 }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
@@ -49,7 +49,7 @@ describe.each(['install-config', 'clone', 'rename'] as const)('%s distro names',
     } else if (dialog === 'clone') {
       expect(wslService.cloneDistribution).toHaveBeenCalledWith('Ubuntu', 'Release-Test', undefined);
     } else {
-      expect(wslService.renameDistribution).toHaveBeenCalledWith('ubuntu-id', 'Release-Test', true, true);
+      expect(renameDistro).toHaveBeenCalledWith('ubuntu-id', 'Release-Test', true, true);
     }
   });
 

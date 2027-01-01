@@ -229,7 +229,10 @@ fn main() -> std::process::ExitCode {
                         api.prevent_close();
                     }
                     settings::CloseAction::Quit => {
-                        // Allow close to proceed (app will quit)
+                        // Quick Actions can leave a second, hidden window. Exit
+                        // the entire app so RunEvent::Exit releases WSL clients.
+                        api.prevent_close();
+                        window.app_handle().exit(0);
                     }
                     settings::CloseAction::Ask => {
                         // Emit event to frontend to show dialog

@@ -315,7 +315,7 @@ export function DistroList() {
       ) : (
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {sortedDistributions.map((distro, index) => (
-            <DistroCard key={distro.name} distro={distro} index={index} />
+            <DistroCard key={`${distro.id ?? ""}:${distro.name}`} distro={distro} index={index} />
           ))}
         </div>
       )}

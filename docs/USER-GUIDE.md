@@ -80,6 +80,8 @@ Turn on **Keep running** on a distribution card to keep a hidden WSL session ope
 
 **Stop** releases the session and stops the distribution. Turning off the switch or quitting WSL UI releases the session and lets WSL use its normal idle rules. Other terminals and workloads can still keep the distribution alive. Minimizing to the tray keeps WSL UI running.
 
+The choice follows the WSL registration when you rename a distribution. Reinstalling, importing or cloning creates a new registration, even if you reuse the name. Turn on **Keep running** again for that copy, including after restoring a backup on another PC.
+
 ### Quick Actions Menu
 
 Right-click any distribution or use the menu button to access quick actions:
@@ -241,11 +243,13 @@ For common fixes after setup (black screen, auth failures, port conflicts), see:
 
 ### Back up WSL UI settings
 
-WSL UI reads its preferences from JSON files when it starts. You can restore them without exporting a Linux distribution.
+WSL UI reads its preferences from JSON files when it starts. You can restore them without exporting a Linux distribution. Back them up **before uninstalling or resetting** a Store installation, since Windows can remove its private files.
 
 1. Choose **Quit** from the WSL UI tray menu. Closing the window may leave the app running. Leave your distributions running if you wish.
-2. In File Explorer, paste `%LOCALAPPDATA%\wsl-ui` into the address bar.
-3. Copy `settings.json` to a private backup folder. It includes your terminal, IDE, executable paths, polling intervals, language and **Keep running** choices.
+2. In File Explorer, paste the appropriate folder path into the address bar.
+   - **EXE or MSI** uses `%LOCALAPPDATA%\wsl-ui`.
+   - **Microsoft Store or MSIX** can use `%LOCALAPPDATA%\Packages\OctasoftLtd.wslui_w3j9wqjt4fgp6\LocalCache\Local\wsl-ui`. Also check `%LOCALAPPDATA%\wsl-ui`. [Windows can redirect new files to the package folder while continuing to use existing files in AppData](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes#appdata-operations-on-windows-10-version-1903-and-later). Check each file separately. If a file exists in both locations, the Store app uses the package copy first. Keep copies from each folder separate.
+3. Copy `settings.json` to a private backup folder outside both locations. It includes your terminal, IDE, executable paths, polling intervals, language and **Keep running** choices.
 4. Copy any of these optional files you want to keep.
 
 | File | What it restores |
@@ -254,7 +258,7 @@ WSL UI reads its preferences from JSON files when it starts. You can restore the
 | `distro-catalog.json` | Changes to the distribution catalog, including custom image and download sources. |
 | `distro-metadata.json` | Installation history tied to distribution IDs. Use this only when restoring the same registered distributions. |
 
-**To restore**, quit WSL UI and make a separate copy of the current files first. Review the backup before copying the chosen files back to `%LOCALAPPDATA%\wsl-ui`. Only restore trusted files. Paths, startup commands and distribution names can have different meanings on another PC. Start WSL UI and check your settings. If anything looks wrong, quit again and put your previous copies back.
+**To restore**, quit WSL UI and make a separate copy of the current files first. Copy each chosen file back to the folder your current installation uses for that file. If you switched installation types, start the new app once, save a setting and quit to locate its active `settings.json`. Only restore trusted files. Paths, startup commands and distribution names can have different meanings on another PC. Start WSL UI and check your settings. If anything looks wrong, quit again and put your previous copies back.
 
 The theme and custom colors live in WebView2 storage. Record them separately. These JSON files also exclude Linux data, Windows registry settings and `%USERPROFILE%\.wslconfig`. Use the distribution export below for Linux files and `/etc/wsl.conf`.
 

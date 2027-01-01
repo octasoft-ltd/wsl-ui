@@ -37,8 +37,8 @@ pub fn get_system_total_memory() -> Option<u64> {
 }
 
 /// Get resource usage for a specific running distribution
-pub fn get_distro_resource_usage(name: &str) -> Result<DistroResourceUsage, WslError> {
-    resource_monitor().get_distro_resource_usage(name)
+pub fn get_distro_resource_usage(name: &str, id: Option<&str>) -> Result<DistroResourceUsage, WslError> {
+    resource_monitor().get_distro_resource_usage(name, id)
 }
 
 /// Parse memory string like "8GB", "4096MB", "8g" into bytes

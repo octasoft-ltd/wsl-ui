@@ -118,6 +118,10 @@ pub trait WslCommandExecutor: Send + Sync {
     /// If `id` is provided, uses `wsl --distribution-id <id>`, otherwise `wsl -d <distro>`
     fn exec(&self, distro: &str, id: Option<&str>, command: &str) -> Result<CommandOutput, WslError>;
 
+    /// For background observations. Recheck state immediately before launch
+    /// so a queued command cannot revive a stopped distribution.
+    fn exec_if_running(&self, distro: &str, id: Option<&str>, command: &str, timeout_secs: u64) -> Result<CommandOutput, WslError>;
+
     /// Execute a command with custom timeout.
     /// Command is wrapped in `sh -c` for proper shell interpretation.
     /// If `id` is provided, uses `wsl --distribution-id <id>`, otherwise `wsl -d <distro>`
