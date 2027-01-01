@@ -160,11 +160,11 @@ fn change_choice(settings: &mut AppSettings, name: &str, id: &str, enabled: bool
 
 /// Pin choices from early, name-only settings before changing the registration.
 /// A failed migration must leave the original registration intact.
-pub(crate) fn pin_before_change(name: &str, id: Option<&str>) -> Result<(), WslError> {
-    if !contains(&get_settings().keep_alive_distros, name) {
+pub(crate) fn pin_before_change(name: &str, id: &str) -> Result<(), WslError> {
+    let saved = settings::try_get_settings().map_err(WslError::CommandFailed)?;
+    if !contains(&saved.keep_alive_distros, name) {
         return Ok(());
     }
-    let id = id.ok_or_else(|| WslError::DistroNotFound(name.to_string()))?;
     settings::mutate_settings(|s| change_choice(s, name, id, true))
         .map(|_| ())
         .map_err(|e| {
@@ -661,6 +661,38 @@ mod job_object {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_choices_block_changes_even_when_the_dashboard_uses_defaults() {
+        // Settings are cached for the process lifetime. Run this startup
+        // scenario separately without changing the other tests' profile.
+        const CHILD: &str = "WSL_UI_TEST_UNREADABLE_CHOICES";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(get_settings().keep_alive_distros.is_empty());
+            let error = pin_before_change("Debian", "{mock}").unwrap_err();
+            assert!(error.to_string().contains("settings.json"));
+            return;
+        }
+        let profile = tempfile::tempdir().unwrap();
+        let folder = profile.path().join(crate::constants::APP_NAME);
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join(crate::constants::CONFIG_FILE_SETTINGS);
+        let incomplete = br#"{"keepAliveDistros":["Debian"]"#;
+        std::fs::write(&path, incomplete).unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .env("LOCALAPPDATA", profile.path())
+            .env(CHILD, "1")
+            .arg("--exact")
+            .arg(std::thread::current().name().unwrap())
+            .output()
+            .unwrap();
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && report.contains("1 passed"),
+            "{report}"
+        );
+        assert_eq!(std::fs::read(path).unwrap(), incomplete);
+    }
 
     #[test]
     fn keep_alive_script_uses_a_posix_loop() {

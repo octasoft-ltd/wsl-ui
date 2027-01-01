@@ -236,7 +236,7 @@ fn get_default_settings() -> AppSettings {
 fn load_or_create_settings(path: &std::path::Path) -> Result<AppSettings, String> {
     let preserve = |error: String| {
         let message = format!(
-            "Could not load settings.json ({error}). Repair or restore the file and restart WSL UI before saving."
+            "Could not load settings.json ({error}). Repair or restore the file and restart WSL UI before saving settings, renaming or deleting a distribution."
         );
         log::warn!("{message}");
         message
@@ -276,14 +276,18 @@ fn replace_settings(
     Ok(())
 }
 
-/// Get current settings
-pub fn get_settings() -> AppSettings {
+/// Use the load result when a registration change may need to migrate a
+/// saved choice. Fallback defaults cannot establish that no choice exists.
+pub(crate) fn try_get_settings() -> Result<AppSettings, String> {
     SETTINGS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .as_ref()
-        .cloned()
-        .unwrap_or_else(|_| get_default_settings())
+        .clone()
+}
+
+/// The dashboard can still start when preferences need repair.
+pub fn get_settings() -> AppSettings {
+    try_get_settings().unwrap_or_else(|_| get_default_settings())
 }
 
 /// Get current WSL timeout configuration

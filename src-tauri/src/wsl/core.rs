@@ -329,7 +329,7 @@ pub fn delete_distribution(name: &str, expected: Option<&str>) -> Result<(), Wsl
     let _lifecycle = keepalive::lock_lifecycle();
     let verify = || confirmed_registration(name, expected, metadata::get_distro_id_by_name(name));
     let id = verify()?;
-    keepalive::pin_before_change(name, Some(&id))?;
+    keepalive::pin_before_change(name, &id)?;
     keepalive::release(name);
     verify()?;
     let output = wsl_executor().unregister(name)?;
@@ -822,7 +822,7 @@ pub fn rename_distribution(
 
     // A GUID survives this rename. Migrate legacy choices before touching
     // the registry, so a settings error cannot leave a half-applied rename.
-    keepalive::pin_before_change(&old_name, Some(id))?;
+    keepalive::pin_before_change(&old_name, id)?;
     let rename_result = resource_monitor().rename_distribution_registry(id, new_name)?;
     let terminal_profile_path = rename_result.terminal_profile_path;
     let shortcut_path = rename_result.shortcut_path;

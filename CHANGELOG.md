@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Check the current user’s WSL 2 VM when deciding whether `.wslconfig` changes need a restart. A newer `wsl.exe` client no longer hides the warning (#143).
 - Close the app and release held WSL sessions when **Quit** is selected, even after opening Quick Actions. Stop and shutdown cancel background checks that could restart a distribution.
 - Check the distribution’s registration before applying a switch or deleting it. A replacement with the same name now requires a new confirmation.
-- Preserve the last saved settings if a write fails. If the settings file cannot be read, keep the original for recovery.
+- Preserve the last saved settings if a write fails. If the file cannot be read, the app opens with defaults and waits for you to repair or restore it before saving, renaming or deleting distributions.
 - Show the selected language when reopening Quick Actions and keep the **Keep running** switch inside its track in right-to-left languages.
 - Keep Quick Actions icons and the last line of Check Disk Usage output visible with larger Windows text (#232).
 - Keep the window accessible if the tray icon cannot be created. Move terminal launches off the UI thread and avoid holding a lock during native menu updates (#236).
