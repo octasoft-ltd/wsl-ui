@@ -414,31 +414,36 @@ describe("Rename Distribution", () => {
       expect(dialogDisplayed).toBe(false);
     });
 
-    it("should show button text change during rename", async () => {
-      // Use Fedora to avoid state pollution from previous rename tests
-      await actions.openRenameDialog("Fedora");
-
-      const input = await $(selectors.renameNameInput);
-      await input.clearValue();
-      await input.setValue("Fedora-Progress");
-
-      // Wait for button to enable
-      await browser.waitUntil(
-        async () => {
-          const btn = await $(selectors.renameConfirmButton);
-          const disabled = await btn.getAttribute("disabled");
-          return !disabled;
-        },
-        { timeout: 3000, timeoutMsg: "Rename button did not enable" }
-      );
-
-      const confirmButton = await $(selectors.renameConfirmButton);
-      const initialText = await confirmButton.getText();
-      expect(initialText).toContain("Rename");
-
-      // Click and check for progress state (if visible before completion)
-      await confirmButton.click();
-      // The "Renaming..." text may appear briefly
+    it("moves Keep running to the renamed card without a page reload", async () => {
+      const toggle = (name: string) =>
+        $(selectors.distroCardByName(name)).$('[data-testid="keep-alive-toggle"]');
+      const rename = async (from: string, to: string) => {
+        await actions.openRenameDialog(from);
+        await $(selectors.renameNameInput).setValue(to);
+        await $(selectors.renameConfirmButton).waitForClickable();
+        await $(selectors.renameConfirmButton).click();
+        await waitForDialogToDisappear(selectors.renameDialog, 10000);
+        await expect($(selectors.distroCardByName(to))).toBeDisplayed();
+      };
+      const enabled = await toggle("Debian").getAttribute("aria-checked") === "true";
+      try {
+        if (!enabled) await toggle("Debian").click();
+        await expect(toggle("Debian")).toHaveAttribute("aria-checked", "true");
+        await expect(toggle("Debian")).toHaveAttribute("aria-busy", "false");
+        await rename("Debian", "Debian-Keep");
+        await expect(toggle("Debian-Keep")).toHaveAttribute("aria-checked", "true");
+      } finally {
+        // The mock inventory resets between cases, but preferences persist.
+        await switchToMainWindow();
+        if (await $(selectors.distroCardByName("Debian-Keep")).isExisting()) {
+          await rename("Debian-Keep", "Debian");
+        }
+        if (!enabled && await toggle("Debian").getAttribute("aria-checked") === "true") {
+          await toggle("Debian").click();
+          await expect(toggle("Debian")).toHaveAttribute("aria-busy", "false");
+          await expect(toggle("Debian")).toHaveAttribute("aria-checked", "false");
+        }
+      }
     });
   });
 
@@ -502,20 +507,25 @@ describe("Rename Distribution", () => {
   });
 
   describe("Error Handling", () => {
-    // Note: Error handling tests would require mock configuration
-    // to simulate backend errors. These are placeholder tests.
-
-    it("should display error message when rename fails", async () => {
-      // This test requires mock error configuration
-      // Placeholder for when setMockError supports rename operation
-    });
-
-    it("should keep dialog open when error occurs", async () => {
-      // This test requires mock error configuration
-    });
-
-    it("should allow retry after error is fixed", async () => {
-      // This test requires mock error configuration
+    it("shows a backend rejection in the open dialog and lets the user retry", async () => {
+      await actions.openRenameDialog("Debian");
+      const input = $(selectors.renameNameInput);
+      const confirm = $(selectors.renameConfirmButton);
+      // Valid characters, but the native command limits names to 64 characters.
+      const tooLong = "D".repeat(65);
+      await input.setValue(tooLong);
+      await confirm.waitForClickable();
+      await confirm.click();
+      await $(selectors.renameError).waitForDisplayed();
+      expect(await $(selectors.renameError).getText()).toContain("64");
+      await expect($(selectors.renameDialog)).toBeDisplayed();
+      await expect(input).toHaveValue(tooLong);
+      await expect(input).toBeEnabled();
+      await input.setValue("Debian-Retry");
+      await confirm.waitForClickable();
+      await confirm.click();
+      await waitForDialogToDisappear(selectors.renameDialog, 10000);
+      await expect($(selectors.distroCardByName("Debian-Retry"))).toBeDisplayed();
     });
   });
 });

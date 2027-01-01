@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { loadLanguage } from "../i18n";
+import i18n, { loadLanguage } from "../i18n";
 
 export interface PopupInitData<TPayload> {
   locale?: string;
@@ -95,16 +95,18 @@ export function PopupHost<TPayload>({
         }
         const initGeneration = initGenerationRef.current + 1;
         initGenerationRef.current = initGeneration;
+        const isCurrent = () => !disposed && initGenerationRef.current === initGeneration;
         if (event.payload.locale) {
           try {
             await loadLanguage(event.payload.locale);
+            if (!isCurrent()) return;
+            await i18n.changeLanguage(event.payload.locale);
           } catch (error) {
             console.error("[PopupHost] Failed to load popup language", error);
           }
         }
-        if (disposed || initGenerationRef.current !== initGeneration) {
-          return;
-        }
+        if (!isCurrent()) return;
+        document.documentElement.dir = i18n.dir();
         activeSessionRef.current = event.payload.sessionId;
         closedRef.current = false;
         setActivePayload({ data: event.payload.payload, sessionId: event.payload.sessionId });
