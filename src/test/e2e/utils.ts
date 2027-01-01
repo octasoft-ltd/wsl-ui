@@ -14,6 +14,7 @@
  */
 
 import type { ChainablePromiseElement } from "webdriverio";
+import { selectWebView } from "../../../scripts/desktop-windows";
 
 /**
  * Type alias for element parameters that can accept either the resolved Element
@@ -749,13 +750,7 @@ export async function waitForQuickActionsClosed(distroName: string, timeout = 30
 async function switchToWindowByTitle(expectedTitle: string): Promise<void> {
   // EdgeDriver can expose a blank WebView before it navigates. Re-enumerate
   // handles because the popup may also be created during this wait.
-  await browser.waitUntil(async () => {
-    for (const handle of await browser.getWindowHandles()) {
-      await browser.switchToWindow(handle);
-      if (await browser.getTitle() === expectedTitle) return true;
-    }
-    return false;
-  }, {
+  await browser.waitUntil(() => selectWebView(browser, expectedTitle), {
     timeout: 10000,
     interval: 100,
     timeoutMsg: `Unable to find WebView window titled '${expectedTitle}'`,
