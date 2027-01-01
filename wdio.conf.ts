@@ -6,6 +6,7 @@ import { spawn, spawnSync, type ChildProcess } from "child_process";
 import video from "wdio-video-reporter";
 import { Key, SevereServiceError } from "webdriverio";
 import { assertDriverPortFree, getWebViewRuntimeVersion } from "./scripts/webview-runtime";
+import { createDesktopProfile } from "./scripts/desktop-profile";
 import { switchToMainWindow, waitForAppReady } from "./src/test/e2e/utils";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -19,6 +20,7 @@ const recordVideo = process.env.RECORD_VIDEO === "1";
 
 // Store tauri-driver process reference
 let tauriDriver: ChildProcess | null = null;
+let profile: ReturnType<typeof createDesktopProfile> | undefined;
 const driverPort = 4444;
 const nativePort = 4445;
 
@@ -166,6 +168,11 @@ async function ensureEdgeDriver(): Promise<void> {
  * Find the Tauri application binary based on the current platform
  */
 function findTauriBinary(): string {
+  if (process.env.WSL_UI_E2E_BINARY) {
+    const binaryPath = path.resolve(process.env.WSL_UI_E2E_BINARY);
+    if (!fs.statSync(binaryPath).isFile()) throw new Error("WSL_UI_E2E_BINARY must point to an executable");
+    return binaryPath;
+  }
   const targetDir = path.join(__dirname, "src-tauri", "target");
   // The binary name comes from Cargo.toml, not the product name
   const binaryName = "wsl-ui";
@@ -205,6 +212,8 @@ function findTauriBinary(): string {
   );
 }
 
+const application = findTauriBinary();
+
 export const config: WebdriverIO.Config = {
   //
   // ====================
@@ -234,7 +243,7 @@ export const config: WebdriverIO.Config = {
     {
       // Use tauri-driver which implements WebDriver protocol
       "tauri:options": {
-        application: findTauriBinary(),
+        application,
       },
       // Ensure sequential test execution
       "wdio:maxInstances": 1,
@@ -306,13 +315,17 @@ export const config: WebdriverIO.Config = {
   /**
    * Gets executed once before all workers get launched.
    */
-  onPrepare: async function () {
+  onPrepare: async function (options) {
     // WebdriverIO logs ordinary hook errors and continues launching workers.
     // Stop here so they cannot connect to a different session on a busy port.
     try {
       await assertDriverPortFree(driverPort);
       await assertDriverPortFree(nativePort);
       await ensureEdgeDriver();
+      profile = createDesktopProfile(path.join(__dirname, ".cache"), process.env.WSL_UI_E2E_PROFILE);
+      // WDIO forks its workers after onPrepare. Keep their profile and binary
+      // identical to the driver's without changing the launcher's environment.
+      Object.assign(options.runnerEnv ??= {}, profile.env, { WSL_UI_E2E_BINARY: application });
     } catch (error) {
       throw new SevereServiceError(error instanceof Error ? error.message : String(error));
     }
@@ -328,12 +341,9 @@ export const config: WebdriverIO.Config = {
     const args = ["--port", String(driverPort), "--native-port", String(nativePort)];
     if (fs.existsSync(msedgedriverPath)) args.push("--native-driver", msedgedriverPath);
 
-    // Pass WSL_MOCK=1 to enable mock mode in the Tauri app
-    const env = { ...process.env, WSL_MOCK: "1" };
-
     const driver = spawn("tauri-driver", args, {
       stdio: ["ignore", "pipe", "pipe"],
-      env,
+      env: { ...process.env, ...profile.env },
     });
     tauriDriver = driver;
     await new Promise<void>((resolve, reject) => {
@@ -376,6 +386,8 @@ export const config: WebdriverIO.Config = {
       killProcessTree(tauriDriver.pid);
       tauriDriver = null;
     }
+    profile?.dispose();
+    profile = undefined;
 
     // Rename demo video to consistent filename
     if (recordVideo) {

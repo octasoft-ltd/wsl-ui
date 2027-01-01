@@ -23,7 +23,7 @@ The large change was in CPU with active cards. The online ring now pulses twice 
 
 ### Observed polling
 
-Counts span the entire sampler call, including PowerShell startup, CIM and counter setup. Each log interval was 73–79 seconds, rounded. The resource column counts top-level requests, each of which can perform multiple operations.
+The December runs used debug logs and configuration-store transitions. Counts span the entire sampler call, including PowerShell startup, CIM and counter setup. Each log interval was 73–79 seconds, rounded. The resource column counts top-level requests, each of which can perform multiple operations.
 
 | Scenario | List | Resources | Health | Config | Skipped preflight polls |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -38,30 +38,36 @@ The tray and failed preflight now suspend recurring configuration checks. Prefli
 
 ## Reproduction
 
-Use an interactive Windows desktop with the normal Tauri build prerequisites, a matching WebView2 driver, PowerShell 7, Node 26 and `tauri-driver`. Quit any other copy of WSL UI first. Run from the project root in a fresh PowerShell session and close the session afterwards to discard the profile overrides.
+Use an interactive Windows desktop with the normal Tauri build prerequisites, a matching WebView2 driver, PowerShell 7, Node 26 and `tauri-driver`. Quit any other copy of WSL UI first. Run from the project root in a fresh PowerShell session.
+
+WDIO creates a fresh profile under `.cache` for each run. Its driver, app and workers use mock WSL and share isolated home, AppData and WebView2 directories. WDIO removes this profile after the run. To keep it for inspection, set `$env:WSL_UI_E2E_PROFILE` to a **new** directory name under an existing parent before running the test. Existing directories are rejected. Choose a fresh name each time.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 npm ci --ignore-scripts
 npm run tauri:build:debug
-$profileRoot = Join-Path (Get-Location) ('.cache/desktop/' + [guid]::NewGuid())
-$env:LOCALAPPDATA = (New-Item -ItemType Directory -Force "$profileRoot/AppData/Local").FullName
-$env:APPDATA = (New-Item -ItemType Directory -Force "$profileRoot/AppData/Roaming").FullName
-$env:WEBVIEW2_USER_DATA_FOLDER = (New-Item -ItemType Directory -Force "$profileRoot/webview").FullName
-$env:WSL_MOCK = '1'
+$env:WSL_UI_E2E_BINARY = (Resolve-Path 'src-tauri/target/debug/wsl-ui.exe').Path
 $env:SAMPLE_SECONDS = '65'
 npm run test:e2e -- --spec src/test/e2e/benchmarks/idle.ts
-Copy-Item test-results/desktop-baseline.json $profileRoot
+Copy-Item test-results/desktop-baseline.json test-results/desktop-debug.json
+
+npm run tauri:build -- --no-bundle
+$env:WSL_UI_E2E_BINARY = (Resolve-Path 'src-tauri/target/release/wsl-ui.exe').Path
+npm run test:e2e -- --spec src/test/e2e/benchmarks/idle.ts
+Copy-Item test-results/desktop-baseline.json test-results/desktop-release.json
 ```
 
-To reproduce the earlier build, use the same procedure on `b1786ad` with the two files `scripts/measure-desktop.ps1` and `src/test/e2e/benchmarks/idle.ts` copied into that checkout. Save the JSON before each rerun. Keep the window visible except when the script hides it. The script resets the mock state and reloads between cases, waits for the expected distribution count and gives the UI three seconds to settle. It simulates a three-second list timeout or a failed preflight in the final two cases.
+For a target-specific build, use its actual path, such as `src-tauri/target/x86_64-pc-windows-msvc/release/wsl-ui.exe`. Both the driver and the sampler use `WSL_UI_E2E_BINARY`. Without an override WDIO prefers the debug binary. Close the PowerShell session when finished to clear these variables. To check the earlier `b1786ad` build, point the current runner at a separately built copy. Expect the tray and unavailable polling checks to catch the old behavior.
+
+Save the JSON before each rerun. A failed run may leave a partial file. Check that the run passed and that the JSON names the expected binary and includes all six rows. Keep the window visible except when the script hides it. The script resets the mock state and reloads between cases, waits for the expected distribution count and gives the UI three seconds to settle. It simulates a three-second list timeout or a failed preflight in the final two cases.
 
 - The app handles Tauri focus and blur events emitted by the runner because Windows can deny a background worker foreground access. The tray case calls the real hide command and checks native visibility. The JSON records actual native focus separately. A focus event in this test does not imply Windows granted keyboard focus.
 - The external sampler takes snapshots of the app and all descendants approximately every five seconds for at least 65 seconds (66–71 seconds here). CPU is the sum of kernel and user time deltas for processes common to consecutive snapshots divided by elapsed wall time. Short-lived processes can be missed.
 - Memory figures average the per-snapshot sum of working set and private bytes. Shared pages can be counted more than once in summed working sets. Private bytes include nonresident allocations.
 - Context switches come from raw Windows thread counters for matching thread IDs in the process tree at both endpoints. They describe scheduling activity. Hardware wake-ups require a separate power trace. Missing or localized counters may yield `null`.
-- The harness follows the rotating application log and subscribes to configuration-check transitions. These counts omit the initial load. A busy logger can rotate between reads.
+- The current harness counts WebView2 resource timing entries for Tauri IPC requests after the initial load. It checks for a mock-mode probe at both ends of every sample so missing timing data fails the test. The counts work at any log level. Skipped preflight attempts never reach IPC, so the historical skipped-polls column is absent from the new JSON.
+- The default 65-second sample must capture all four poll types with running distributions. The timeout case also requires a new list timeout in the application store during sampling (`timeoutObserved`). The unavailable case waits for the preflight warning and verifies it remains present at the end (`preflightFailed`). Shorter runs (minimum five seconds) can smoke-test instrumentation and active resource requests but may finish before the first timeout or the one-minute configuration timer.
 
 ## Regression checks
 
