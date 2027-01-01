@@ -4,7 +4,7 @@ import type { Distribution } from "../types/distribution";
 import { formatBytes, INSTALL_SOURCE_COLORS } from "../types/distribution";
 import { useDistroStore } from "../store/distroStore";
 import { useResourceStore } from "../store/resourceStore";
-import { useSettingsStore } from "../store/settingsStore";
+import { sameKeepAliveTarget, useSettingsStore } from "../store/settingsStore";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DistroInfoDialog } from "./DistroInfoDialog";
 import { NoRdpDetectedDialog } from "./NoRdpDetectedDialog";
@@ -23,9 +23,12 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   const { getDistroResources } = useResourceStore();
   const setKeepAliveDistro = useSettingsStore((s) => s.setKeepAliveDistro);
   const keepAliveEnabled = useSettingsStore((s) =>
+    s.settings.keepAliveDistroIds.some((id) => id.toLowerCase() === distro.id?.toLowerCase()) ||
     s.settings.keepAliveDistros.some((name) => name.toLowerCase() === distro.name.toLowerCase())
   );
-  const keepAlivePending = useSettingsStore((s) => s.keepAlivePending.includes(distro.name));
+  const keepAlivePending = useSettingsStore((s) =>
+    s.keepAlivePending.some((target) => sameKeepAliveTarget(target, distro))
+  );
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
   const [showNoRdpDialog, setShowNoRdpDialog] = useState(false);
@@ -58,7 +61,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   };
 
   const confirmDelete = () => {
-    deleteDistro(distro.name);
+    deleteDistro(distro.name, distro.id);
     setShowDeleteConfirm(false);
   };
 
@@ -232,7 +235,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             data-testid="rdp-button"
           />
 
-          <QuickActionsMenu distro={distro} disabled={isDisabled} />
+          <QuickActionsMenu distro={distro} disabled={isDisabled || keepAlivePending} />
 
           <IconButton
             icon={<TrashIcon size="sm" />}
@@ -240,7 +243,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             variant="danger"
             className="btn-cyber"
             onClick={handleDelete}
-            disabled={isDisabled}
+              disabled={isDisabled || keepAlivePending}
             data-testid="delete-button"
           />
         </div>
@@ -264,7 +267,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             aria-checked={keepAliveEnabled}
             aria-label={t('card.keepAlive')}
             aria-busy={keepAlivePending}
-            onClick={() => setKeepAliveDistro(distro.name, !keepAliveEnabled)}
+            onClick={() => setKeepAliveDistro(distro.name, distro.id, !keepAliveEnabled)}
             disabled={isDisabled || keepAlivePending}
             data-testid="keep-alive-toggle"
             className={`relative inline-flex items-center h-6 w-11 rounded-full transition-colors shrink-0 ${
@@ -273,7 +276,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
           >
             <span
               className={`inline-block w-4 h-4 rounded-full bg-white transition-transform ${
-                keepAliveEnabled ? "translate-x-6" : "translate-x-1"
+                keepAliveEnabled ? "translate-x-6 rtl:-translate-x-6" : "translate-x-1 rtl:-translate-x-1"
               }`}
             />
           </button>

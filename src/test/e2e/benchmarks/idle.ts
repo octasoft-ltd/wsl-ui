@@ -4,36 +4,33 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { relative } from "node:path";
+import { desktopPolls, type Scenario } from "../../../../scripts/desktop-polls";
 import {
-  clearMockErrors, resetMockState, safeRefresh, setMockError,
-  waitForAppReady,
+  clearMockErrors, preflightSelectors, resetMockState, safeRefresh, setMockError,
+  waitForAppReady, waitForPreflightBanner,
 } from "../utils";
 
-type Scenario = "several" | "one" | "none" | "tray" | "timeout" | "unavailable";
+type DistroState = { isTimeoutError: boolean; errorId: number };
+type SampleWindow = Window & {
+  __distroStore?: { subscribe(listener: (state: DistroState, previous: DistroState) => void): () => void };
+  __idleTimeout?: { observed: boolean; unsubscribe: () => void };
+};
 
-async function measure(log: string, seconds: number) {
-  // The desktop logger rotates at 40 kB. Reading just the end of the file
-  // loses the busiest periods, especially when several distros are running.
-  let previous = readFileSync(log, "utf8");
-  let entries = "";
-  const collect = () => {
-    const current = readFileSync(log, "utf8");
-    entries += current.startsWith(previous) ? current.slice(previous.length) : current;
-    previous = current;
-  };
-  const timer = setInterval(collect, 100);
-  try {
-    const { stdout } = await promisify(execFile)("pwsh", [
-      "-NoProfile", "-NonInteractive", "-File", "scripts/measure-desktop.ps1",
-      "-Binary", "src-tauri/target/debug/wsl-ui.exe", "-Seconds", String(seconds),
-    ], { encoding: "utf8", windowsHide: true, timeout: (seconds + 90) * 1000 });
-    collect();
-    return { counters: JSON.parse(stdout), entries };
-  } finally {
-    clearInterval(timer);
-  }
+async function measure(binary: string, seconds: number) {
+  const { stdout } = await promisify(execFile)("pwsh", [
+    "-NoProfile", "-NonInteractive", "-File", "scripts/measure-desktop.ps1",
+    "-Binary", binary, "-Seconds", String(seconds),
+  ], { encoding: "utf8", windowsHide: true, timeout: (seconds + 90) * 1000 });
+  return JSON.parse(stdout);
+}
+
+async function probe() {
+  await browser.execute(async () => {
+    // @ts-expect-error - Tauri global API in the desktop app
+    if (await window.__TAURI__.core.invoke("is_mock_mode_cmd") !== true) throw new Error("Requires mocked WSL");
+  });
 }
 
 async function setupScenario(scenario: Scenario) {
@@ -58,7 +55,7 @@ async function setupScenario(scenario: Scenario) {
     });
     expect(running).toBe(scenario === "none" ? 0 : scenario === "one" ? 1 : 3);
   } else {
-    await $("main").waitForDisplayed({ timeout: 10000 });
+    await waitForPreflightBanner(10000);
   }
   // A Windows background test worker cannot take foreground focus reliably.
   // Drive the native focus event path without taking over the user's keyboard.
@@ -80,11 +77,10 @@ async function setupScenario(scenario: Scenario) {
 
 describe("Desktop resource baseline", () => {
   it("records visible, hidden, and unavailable WSL cases", async function () {
-    if (!process.env.LOCALAPPDATA || process.env.WSL_MOCK !== "1") {
-      throw new Error("Use the isolated Windows profile described in the measurement guide");
+    const binary = process.env.WSL_UI_E2E_BINARY;
+    if (!binary || process.env.WSL_MOCK !== "1") {
+      throw new Error("Run the benchmark with the mock WDIO configuration");
     }
-    const profile = process.env.LOCALAPPDATA;
-    const log = join(profile, "wsl-ui/logs/wsl-ui.log");
     const rows = [];
     const seconds = Number(process.env.SAMPLE_SECONDS ?? 65);
     if (!Number.isInteger(seconds) || seconds < 5 || seconds > 600) throw new Error("Invalid SAMPLE_SECONDS");
@@ -95,42 +91,63 @@ describe("Desktop resource baseline", () => {
     }));
     mkdirSync("test-results", { recursive: true });
     for (const scenario of ["several", "one", "none", "tray", "timeout", "unavailable"] as const) {
-      await setupScenario(scenario);
-      const start = Date.now();
-      await browser.execute(() => {
-        const w = window as Window & { pendingChecks?: number };
-        w.pendingChecks = 0;
-        // @ts-expect-error - Store exposed for desktop testing
-        window.__configPendingStore.subscribe((state: { isChecking: boolean }, prev: { isChecking: boolean }) => {
-          if (state.isChecking && !prev.isChecking) w.pendingChecks = (w.pendingChecks ?? 0) + 1;
-        });
-      });
-      const { counters: { processStartMs, ...counters }, entries } = await measure(log, seconds);
-      const startupMs = initialPaint == null ? null : Math.round(timeOrigin + initialPaint - processStartMs);
-      const state = await browser.execute(async () => {
-        // @ts-expect-error - Tauri global API in the desktop app
-        const win = window.__TAURI__.window.getCurrentWindow();
-        return {
-          configChecks: (window as Window & { pendingChecks?: number }).pendingChecks,
-          focused: await win.isFocused(), visible: await win.isVisible(),
-        };
-      });
-      expect(state.visible).toBe(scenario !== "tray");
-      rows.push({
-        scenario, ...counters, ...state, logSeconds: (Date.now() - start) / 1000,
-        list: entries.split("[wslService] Listing distributions").length - 1,
-        resources: entries.split("[wslService] Getting resource stats").length - 1,
-        health: entries.split("[wslService] Getting WSL health").length - 1,
-        preflightSkips: entries.split("WSL preflight not ready").length - 1,
-      });
-      writeFileSync("test-results/desktop-baseline.json", JSON.stringify({ initialPaint, startupMs, rows }, null, 2));
-      if (scenario === "tray") {
-        await browser.execute(async () => {
+      try {
+        await setupScenario(scenario);
+        await browser.execute((scenario) => {
+          performance.setResourceTimingBufferSize(8192);
+          performance.clearResourceTimings();
+          if (scenario !== "timeout") return;
+          // Record a new failure even if a subsequent poll clears the error.
+          const app = window as SampleWindow;
+          if (!app.__distroStore) throw new Error("Distribution store is unavailable for timeout observation");
+          app.__idleTimeout = {
+            observed: false,
+            unsubscribe: app.__distroStore.subscribe((state, previous) => {
+              if (state.isTimeoutError && state.errorId !== previous.errorId) {
+                app.__idleTimeout!.observed = true;
+              }
+            }),
+          };
+        }, scenario);
+        await probe();
+        const start = Date.now();
+        const { processStartMs, ...counters } = await measure(binary, seconds);
+        await probe();
+        const startupMs = initialPaint == null ? null : Math.round(timeOrigin + initialPaint - processStartMs);
+        const { requests, ...state } = await browser.execute(async (preflightBanner) => {
           // @ts-expect-error - Tauri global API in the desktop app
-          await window.__TAURI__.window.getCurrentWindow().show();
+          const win = window.__TAURI__.window.getCurrentWindow();
+          return {
+            focused: await win.isFocused(), visible: await win.isVisible(),
+            preflightFailed: !!document.querySelector(preflightBanner),
+            timeoutObserved: (window as SampleWindow).__idleTimeout?.observed ?? false,
+            requests: performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname),
+          };
+        }, preflightSelectors.preflightBanner);
+        expect(state.visible).toBe(scenario !== "tray");
+        rows.push({
+          scenario, ...counters, ...state, observationSeconds: (Date.now() - start) / 1000,
+          ...desktopPolls(scenario, seconds, requests, state),
         });
+        writeFileSync("test-results/desktop-baseline.json", JSON.stringify({
+          binary: relative(process.cwd(), binary), initialPaint, startupMs, rows,
+        }, null, 2));
+      } finally {
+        if (scenario === "timeout") {
+          await browser.execute(() => {
+            const app = window as SampleWindow;
+            app.__idleTimeout?.unsubscribe();
+            delete app.__idleTimeout;
+          });
+        }
+        if (scenario === "tray") {
+          await browser.execute(async () => {
+            // @ts-expect-error - Tauri global API in the desktop app
+            await window.__TAURI__.window.getCurrentWindow().show();
+          });
+        }
+        await clearMockErrors();
       }
-      await clearMockErrors();
     }
     await safeRefresh();
     await waitForAppReady();

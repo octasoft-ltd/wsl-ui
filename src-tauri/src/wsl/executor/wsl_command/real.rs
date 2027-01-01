@@ -6,6 +6,7 @@ use log::{debug, error};
 use wsl_core::decode_wsl_output;
 
 use super::{CommandOutput, WslCommandExecutor};
+use crate::keepalive::{capture_epoch, running_guard, Epoch};
 use crate::settings::{get_executable_paths, get_timeout_config};
 use crate::utils::wsl_command;
 use crate::wsl::executor::supports_distribution_id;
@@ -199,6 +200,15 @@ impl RealWslExecutor {
 
     /// Execute a WSL command with custom timeout
     fn execute_with_timeout(&self, args: &[&str], timeout: Duration) -> Result<CommandOutput, WslError> {
+        self.execute_checked(args, timeout, None)
+    }
+
+    fn execute_checked(
+        &self,
+        args: &[&str],
+        timeout: Duration,
+        observe: Option<(&str, Option<&str>, Epoch)>,
+    ) -> Result<CommandOutput, WslError> {
         let deadline = command_timeout(args, timeout);
         debug!(
             "Executing WSL command: {:?}",
@@ -206,21 +216,24 @@ impl RealWslExecutor {
         );
 
         let paths = get_executable_paths();
-        let mut child = wsl_command(&paths.wsl)
-            .args(args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+        let mut command = wsl_command(&paths.wsl);
+        command.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let guard = observe.map(|(name, id, epoch)| running_guard(name, id, epoch)).transpose()?;
+        let mut child = command.spawn()
             .map_err(|e| {
                 error!("Failed to spawn WSL command: {}", e);
                 WslError::CommandFailed(e.to_string())
             })?;
-
         // Drain stdout and stderr in background threads to prevent pipe buffer
         // deadlock: if the child writes more than the OS pipe buffer (~4 KB) and
         // the parent is not reading, the child blocks indefinitely and never exits.
         let mut stdout_pipe = child.stdout.take();
         let mut stderr_pipe = child.stderr.take();
+        let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+        if let Some((name, _, epoch)) = observe {
+            crate::keepalive::register_observer(name, epoch, &child)?;
+        }
+        drop(guard);
 
         let stdout_thread = std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -243,11 +256,12 @@ impl RealWslExecutor {
         let start = std::time::Instant::now();
 
         let status = loop {
-            match child.try_wait() {
+            let status = child.lock().unwrap_or_else(|e| e.into_inner()).try_wait();
+            match status {
                 Ok(Some(status)) => break status,
                 Ok(None) => {
                     if deadline.is_some_and(|limit| start.elapsed() > limit) {
-                        let _ = child.kill();
+                        let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
                         // Join reader threads so they clean up; they should exit
                         // quickly now that the child process has been killed.
                         let _ = stdout_thread.join();
@@ -270,6 +284,10 @@ impl RealWslExecutor {
 
         let stdout_bytes = stdout_thread.join().unwrap_or_default();
         let stderr_bytes = stderr_thread.join().unwrap_or_default();
+
+        if let Some((name, _, epoch)) = observe {
+            crate::keepalive::check_observer(name, epoch)?;
+        }
 
         let stdout = decode_wsl_output(&stdout_bytes);
         let stderr = decode_wsl_output(&stderr_bytes);
@@ -537,6 +555,19 @@ impl WslCommandExecutor for RealWslExecutor {
         }
     }
 
+    fn exec_if_running(&self, distro: &str, id: Option<&str>, command: &str, timeout_secs: u64) -> Result<CommandOutput, WslError> {
+        let epoch = capture_epoch(distro);
+        let (flag, target) = match id.filter(|_| supports_distribution_id()) {
+            Some(guid) => ("--distribution-id", guid),
+            None => ("-d", distro),
+        };
+        self.execute_checked(
+            &[flag, target, "--exec", "/bin/sh", "-c", command],
+            Duration::from_secs(timeout_secs),
+            Some((distro, id, epoch)),
+        )
+    }
+
     fn exec_as_root(&self, distro: &str, id: Option<&str>, command: &str) -> Result<CommandOutput, WslError> {
         // Use -u root to run as root user for privileged operations
         match id.filter(|_| supports_distribution_id()) {
@@ -577,7 +608,7 @@ impl WslCommandExecutor for RealWslExecutor {
         // not boot a stopped/default distribution as a side effect.
         with_distro_ip_fallback(system_result, || {
             debug!("System-distro IP probe unavailable for {}; using running distro", distro);
-            self.exec_with_timeout(distro, None, command, timeout_secs)
+            self.exec_if_running(distro, None, command, timeout_secs)
         })
     }
 
@@ -590,7 +621,11 @@ impl WslCommandExecutor for RealWslExecutor {
         // Run in the WSL2 system distro (CBL-Mariner/Azure Linux) scoped to the
         // given distribution. A bare `wsl --system` would target the default
         // distribution and boot it as a side effect (GH #157).
-        self.execute_with_timeout(&["--system", "-d", distro, "--", "sh", "-c", command], timeout)
+        self.execute_checked(
+            &["--system", "-d", distro, "--", "sh", "-c", command],
+            timeout,
+            Some((distro, None, capture_epoch(distro))),
+        )
     }
 
     fn check_preflight(&self) -> WslPreflightStatus {
@@ -605,8 +640,8 @@ impl WslCommandExecutor for RealWslExecutor {
         match result {
             Ok(output) => {
                 // Log raw output for debugging
-                debug!("Preflight stdout ({} chars): {:?}", output.stdout.len(), &output.stdout[..output.stdout.len().min(200)]);
-                debug!("Preflight stderr ({} chars): {:?}", output.stderr.len(), &output.stderr[..output.stderr.len().min(200)]);
+                debug!("Preflight stdout ({} bytes): {:?}", output.stdout.len(), output.stdout.chars().take(200).collect::<String>());
+                debug!("Preflight stderr ({} bytes): {:?}", output.stderr.len(), output.stderr.chars().take(200).collect::<String>());
                 debug!("Preflight exit success: {}", output.success);
 
                 // WSL responded - check if there are any error indicators in the output

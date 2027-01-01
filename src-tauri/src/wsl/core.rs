@@ -116,7 +116,7 @@ fn list_transitioning_distribution_names() -> Result<Vec<String>, WslError> {
     Ok(find_transitioning_names(&all, &registered))
 }
 
-fn distribution_is_running(name: &str) -> Result<bool, WslError> {
+pub(crate) fn distribution_is_running(name: &str) -> Result<bool, WslError> {
     Ok(list_running_distribution_names()?
         .iter()
         .any(|running| running.eq_ignore_ascii_case(name)))
@@ -310,15 +310,28 @@ pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
     Ok(())
 }
 
-/// Delete/unregister a WSL distribution
-pub fn delete_distribution(name: &str) -> Result<(), WslError> {
+/// WSL unregisters by name. Check that it still names the registration
+/// shown in the confirmation dialog, including after any settings I/O.
+fn confirmed_registration(
+    name: &str,
+    expected: Option<&str>,
+    current: Option<String>,
+) -> Result<String, WslError> {
+    current.filter(|id| {
+        !id.is_empty() && expected.is_some_and(|chosen| chosen.eq_ignore_ascii_case(id))
+    }).ok_or_else(|| WslError::CommandFailed(format!(
+        "Could not verify the registration of '{name}'. Refresh the distribution list and confirm deletion again."
+    )))
+}
+
+pub fn delete_distribution(name: &str, expected: Option<&str>) -> Result<(), WslError> {
     info!("Deleting distribution '{}'", name);
     let _lifecycle = keepalive::lock_lifecycle();
+    let verify = || confirmed_registration(name, expected, metadata::get_distro_id_by_name(name));
+    let id = verify()?;
+    keepalive::pin_before_change(name, Some(&id))?;
     keepalive::release(name);
-
-    // Get the ID before deletion so we can clean up metadata
-    let distro_id = metadata::get_distro_id_by_name(name);
-
+    verify()?;
     let output = wsl_executor().unregister(name)?;
 
     if !output.success {
@@ -327,23 +340,13 @@ pub fn delete_distribution(name: &str) -> Result<(), WslError> {
     }
     keepalive::release(name);
 
-    // A removed distribution must not leave its keep-alive choice behind, or a
-    // new distribution later given the same name would inherit it.
-    if let Err(e) = crate::settings::mutate_settings(|settings| {
-        settings.keep_alive_distros =
-            keepalive::with_enabled(settings.keep_alive_distros.clone(), name, false);
-    }) {
-        warn!("Failed to clear keep-alive setting for '{}': {}", name, e);
-    }
-
     // Delete metadata after successful unregister
-    if let Some(id) = distro_id {
-        if let Err(e) = metadata::delete_metadata(&id) {
-            warn!("Failed to delete metadata (non-fatal): {}", e);
-        } else {
-            info!("Deleted metadata for distribution '{}'", name);
-        }
+    if let Err(e) = metadata::delete_metadata(&id) {
+        warn!("Failed to delete metadata (non-fatal): {}", e);
+    } else {
+        info!("Deleted metadata for distribution '{}'", name);
     }
+    keepalive::forget_registration(name, &id)?;
 
     info!("Distribution '{}' deleted successfully", name);
     Ok(())
@@ -817,8 +820,9 @@ pub fn rename_distribution(
         )));
     }
 
-    // Use the resource monitor abstraction for registry rename
-    // This works transparently in both real and mock modes
+    // A GUID survives this rename. Migrate legacy choices before touching
+    // the registry, so a settings error cannot leave a half-applied rename.
+    keepalive::pin_before_change(&old_name, Some(id))?;
     let rename_result = resource_monitor().rename_distribution_registry(id, new_name)?;
     let terminal_profile_path = rename_result.terminal_profile_path;
     let shortcut_path = rename_result.shortcut_path;
@@ -826,13 +830,7 @@ pub fn rename_distribution(
     info!("Registry updated: '{}' -> '{}'", old_name, new_name);
     keepalive::release(&old_name);
 
-    // The keep-alive choice is stored by name; follow the rename.
-    if let Err(e) = crate::settings::mutate_settings(|settings| {
-        settings.keep_alive_distros =
-            keepalive::renamed(settings.keep_alive_distros.clone(), &old_name, new_name);
-    }) {
-        warn!("Failed to update keep-alive setting after rename: {}", e);
-    }
+    keepalive::release(new_name);
     drop(lifecycle);
 
     // Optionally update Windows Terminal profile fragment and settings.json files
@@ -1133,10 +1131,18 @@ pub fn list_mounted_disks() -> Result<Vec<MountedDisk>, WslError> {
         None => return Ok(Vec::new()),
     };
 
-    let output = wsl_executor().exec(
+    read_mounts(wsl_executor(), distro)
+}
+
+fn read_mounts(
+    executor: &dyn super::executor::WslCommandExecutor,
+    distro: &Distribution,
+) -> Result<Vec<MountedDisk>, WslError> {
+    let output = executor.exec_if_running(
         &distro.name,
         distro.id.as_deref(),
-        "cat /proc/self/mounts"
+        "cat /proc/self/mounts",
+        crate::settings::get_timeout_config().quick_secs,
     )?;
 
     if !output.success {
@@ -1221,6 +1227,37 @@ pub fn update_wsl(pre_release: bool, current_version: Option<&str>) -> Result<St
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn deletion_requires_the_same_registration_the_user_confirmed() {
+        let verify = |expected, actual: Option<&str>| {
+            super::confirmed_registration("Ubuntu", expected, actual.map(String::from))
+        };
+        assert!(verify(None, None).is_err());
+        assert!(verify(None, Some("B")).is_err());
+        assert!(verify(Some("A"), None).is_err());
+        assert!(verify(Some("A"), Some("B")).is_err());
+        assert!(verify(Some(""), Some("")).is_err());
+        assert_eq!(verify(Some("A"), Some("a")).unwrap(), "a");
+    }
+
+    #[test]
+    fn mount_query_skips_a_registration_stopped_after_inventory() {
+        use crate::wsl::executor::{MockWslExecutor, WslCommandExecutor};
+        let executor = MockWslExecutor::new();
+        let distro = super::Distribution {
+            name: "Ubuntu".into(),
+            state: super::DistroState::Running,
+            version: 2,
+            id: None,
+            is_default: true,
+            location: None,
+        };
+        assert!(super::read_mounts(&executor, &distro).is_ok());
+        assert!(executor.terminate(&distro.name).unwrap().success);
+        assert!(super::read_mounts(&executor, &distro).is_err());
+        assert!(!executor.distro_is_running(&distro.name));
+    }
+
     fn rename_terminal_fixture(content: &str, guid: &str, name: &str) -> Result<String, String> {
         let path = std::env::temp_dir().join(format!("wslui_terminal_{}.json", super::super::unique_temp_tag()));
         std::fs::write(&path, content).unwrap();

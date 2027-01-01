@@ -1,7 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadLanguage } from "../i18n";
+import * as languages from "../i18n";
 import { PopupHost } from "./PopupHost";
+import { QuickActionsPopup } from "./QuickActionsPopup";
+
+vi.unmock("../i18n");
+vi.unmock("react-i18next");
 
 const transportMocks = vi.hoisted(() => ({
   emitTo: vi.fn().mockResolvedValue(undefined),
@@ -37,7 +41,11 @@ function emitTransportEvent(eventName: string, payload: unknown) {
 }
 
 describe("PopupHost", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(languages, "loadLanguage");
+    await languages.default.changeLanguage("en");
+    document.documentElement.dir = "ltr";
     transportMocks.emitTo.mockClear();
     transportMocks.focusUnlisten.mockClear();
     transportMocks.popupHide.mockClear();
@@ -49,8 +57,38 @@ describe("PopupHost", () => {
     });
     transportMocks.onFocusChanged.mockReset();
     transportMocks.onFocusChanged.mockResolvedValue(transportMocks.focusUnlisten);
-    vi.mocked(loadLanguage).mockReset();
-    vi.mocked(loadLanguage).mockResolvedValue(undefined);
+  });
+
+  it("activates the latest language and direction when reusing Quick Actions", async () => {
+    render(
+      <PopupHost<TestPayload> popupType="quick-actions">
+        {({ name }, onAction) => (
+          <QuickActionsPopup
+            distro={{ name, version: 2, state: "Stopped", isDefault: false }}
+            actions={[]}
+            onAction={onAction}
+          />
+        )}
+      </PopupHost>,
+    );
+    await waitFor(() => expect(transportMocks.listeners.has("popup-init")).toBe(true));
+    for (const [locale, text, direction] of [
+      ["en", "Distribution Info", "ltr"],
+      ["ar", "معلومات التوزيعة", "rtl"],
+      ["uk", "Відомості про дистрибутив", "ltr"],
+      ["en", "Distribution Info", "ltr"],
+    ]) {
+      await act(async () => {
+        await emitTransportEvent("popup-init", {
+          locale,
+          payload: { name: "Ubuntu" },
+          popupType: "quick-actions",
+          sessionId: "session-" + locale,
+        });
+      });
+      expect(screen.getByTestId("quick-action-info")).toHaveTextContent(text);
+      expect(document.documentElement.dir).toBe(direction);
+    }
   });
 
   it("associates actions with the active session and sends no mutable action payload", async () => {
@@ -167,7 +205,7 @@ describe("PopupHost", () => {
 
   it("does not allow an older language load to replace the latest popup session", async () => {
     let resolveFirstLanguageLoad: (() => void) | undefined;
-    vi.mocked(loadLanguage).mockImplementation((locale) => {
+    vi.mocked(languages.loadLanguage).mockImplementation((locale) => {
       if (locale === "de") {
         return new Promise<void>((resolve) => {
           resolveFirstLanguageLoad = resolve;
@@ -207,6 +245,7 @@ describe("PopupHost", () => {
 
     expect(screen.getByText("Debian")).toBeInTheDocument();
     expect(screen.queryByText("Ubuntu")).not.toBeInTheDocument();
+    expect(languages.default.language).toBe("en");
   });
 
   it("keeps visible content associated with its committed session during the next language load", async () => {
@@ -227,7 +266,7 @@ describe("PopupHost", () => {
       });
     });
 
-    vi.mocked(loadLanguage).mockImplementation(() => new Promise<void>((resolve) => {
+    vi.mocked(languages.loadLanguage).mockImplementation(() => new Promise<void>((resolve) => {
       resolveNextLanguageLoad = resolve;
     }));
     const nextInit = emitTransportEvent("popup-init", {

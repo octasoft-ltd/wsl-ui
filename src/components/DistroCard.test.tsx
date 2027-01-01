@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { DistroCard } from './DistroCard';
+import { DistroList } from './DistroList';
 import { useDistroStore } from '../store/distroStore';
 import { useResourceStore } from '../store/resourceStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { DEFAULT_SETTINGS } from '../types/settings';
 import type { Distribution } from '../types/distribution';
 
 // Mock the stores
@@ -23,6 +26,7 @@ describe('DistroCard', () => {
   const mockStopDistro = vi.fn();
   const mockDeleteDistro = vi.fn();
   const mockGetDistroResources = vi.fn();
+  const mockToggle = vi.fn().mockResolvedValue(undefined);
 
   const runningDistro: Distribution = {
     name: 'Ubuntu',
@@ -42,6 +46,7 @@ describe('DistroCard', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useSettingsStore.setState({ keepAlivePending: [], settings: DEFAULT_SETTINGS, setKeepAliveDistro: mockToggle });
     vi.mocked(useDistroStore).mockReturnValue({
       startDistro: mockStartDistro,
       stopDistro: mockStopDistro,
@@ -134,11 +139,30 @@ describe('DistroCard', () => {
       expect(screen.getByText(/Are you sure you want to delete "Ubuntu"/)).toBeInTheDocument();
     });
 
-    it('calls deleteDistro when confirmed', () => {
-      render(<DistroCard distro={runningDistro} />);
+    it.each(['confirmed-id', undefined])('uses the confirmed registration ID %s when deleting', (id) => {
+      render(<DistroCard distro={{ ...runningDistro, id }} />);
       fireEvent.click(screen.getByTitle('Delete distribution'));
       fireEvent.click(screen.getByText('Delete'));
-      expect(mockDeleteDistro).toHaveBeenCalledWith('Ubuntu');
+      expect(mockDeleteDistro).toHaveBeenCalledWith('Ubuntu', id);
+    });
+
+    it('closes the old confirmation when a new registration reuses a card name', () => {
+      const showRegistration = (id: string) => vi.mocked(useDistroStore).mockReturnValue({
+        distributions: [{ ...stoppedDistro, id }],
+        isLoading: false,
+        deleteDistro: mockDeleteDistro,
+      } as unknown as ReturnType<typeof useDistroStore.getState>);
+      showRegistration('original');
+      const { rerender } = render(<DistroList />);
+      fireEvent.click(screen.getByTitle('Delete distribution'));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      showRegistration('replacement');
+      rerender(<DistroList />);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockDeleteDistro).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTitle('Delete distribution'));
+      fireEvent.click(screen.getByTestId('dialog-confirm-button'));
+      expect(mockDeleteDistro).toHaveBeenCalledExactlyOnceWith('Debian', 'replacement');
     });
 
     it('closes dialog when cancelled', () => {
@@ -149,7 +173,40 @@ describe('DistroCard', () => {
     });
   });
 
+  describe('Keep running', () => {
+    it('follows the same ID through rename, not a different distro reusing its name', () => {
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, keepAliveDistroIds: ['DEBIAN-ID'] } });
+      const distro = { ...stoppedDistro, id: 'debian-id' };
+      const { rerender } = render(<DistroCard distro={distro} />);
+      expect(screen.getByRole('switch')).toBeChecked();
+      fireEvent.click(screen.getByRole('switch'));
+      expect(mockToggle).toHaveBeenCalledWith('Debian', 'debian-id', false);
+      rerender(<DistroCard distro={{ ...distro, name: 'Renamed' }} />);
+      expect(screen.getByRole('switch')).toBeChecked();
+      rerender(<DistroCard distro={{ ...distro, id: 'replacement' }} />);
+      expect(screen.getByRole('switch')).not.toBeChecked();
+      fireEvent.click(screen.getByRole('switch'));
+      expect(mockToggle).toHaveBeenCalledWith('Debian', 'replacement', true);
+    });
+
+    it('shows a legacy choice and sends a missing ID for verification', () => {
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, keepAliveDistros: ['dEbian'] } });
+      render(<DistroCard distro={stoppedDistro} />);
+      expect(screen.getByRole('switch')).toBeChecked();
+      fireEvent.click(screen.getByRole('switch'));
+      expect(mockToggle).toHaveBeenCalledWith('Debian', undefined, false);
+    });
+  });
+
   describe('disabled state', () => {
+    it('prevents rename and deletion while this distribution is saving its switch', () => {
+      useSettingsStore.setState({ keepAlivePending: [{ name: 'debian', id: undefined }] });
+      render(<DistroCard distro={stoppedDistro} />);
+      expect(screen.getByRole('switch')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByTestId('quick-actions')).toBeDisabled();
+      expect(screen.getByTitle('Delete distribution')).toBeDisabled();
+    });
+
     it('disables buttons when actionInProgress is set', () => {
       vi.mocked(useDistroStore).mockReturnValue({
         startDistro: mockStartDistro,

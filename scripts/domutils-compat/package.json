@@ -1,0 +1,11 @@
+{
+  "name": "@wsl-ui/domutils-compat",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "dependencies": {
+    "domutils-current": "npm:domutils@^4.2.0",
+    "domhandler": "^6.0.2"
+  }
+}

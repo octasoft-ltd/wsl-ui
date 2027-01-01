@@ -22,7 +22,6 @@ pub use wsl_command::mock::MockErrorType;
 pub use wsl_command::MockUpdateResult;
 
 use std::sync::{Arc, OnceLock};
-use std::sync::atomic::{AtomicU8, Ordering};
 
 use resource::{MockResourceMonitor, RealResourceMonitor};
 use terminal::{MockTerminalExecutor, RealTerminalExecutor};
@@ -155,77 +154,31 @@ pub fn set_mock_update_result(result: MockUpdateResult) {
 
 // === WSL Feature Detection ===
 
-// 0 = unchecked, 1 = supported, 2 = not supported
-static DISTRIBUTION_ID_SUPPORT: AtomicU8 = AtomicU8::new(0);
-
-/// Check whether the installed WSL version supports `--distribution-id`.
-/// This flag was introduced in WSL 2.4.4. On older versions, using it causes
-/// error 0x80070002 (file not found). The result is cached after first probe.
+/// Older WSL releases reject --distribution-id with 0x80070002. Use the
+/// existing localized, quick-timeout version query. A timeout or an unknown
+/// version falls back to the name for this invocation only.
 pub fn supports_distribution_id() -> bool {
-    let cached = DISTRIBUTION_ID_SUPPORT.load(Ordering::Relaxed);
-    if cached != 0 {
-        return cached == 1;
-    }
-
-    let supported = probe_distribution_id_support();
-    DISTRIBUTION_ID_SUPPORT.store(if supported { 1 } else { 2 }, Ordering::Relaxed);
-
-    if !supported {
-        log::info!("WSL does not support --distribution-id (version < 2.4.4); falling back to -d");
-    }
-
-    supported
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    cached_id_support(&SUPPORTED, || super::info::get_wsl_version().ok().map(|v| v.wsl_version))
 }
 
-/// Probe for --distribution-id support by checking the WSL version string.
-/// Returns true if WSL version >= 2.4.4.
-fn probe_distribution_id_support() -> bool {
-    use crate::settings::get_executable_paths;
-    use crate::utils::wsl_command;
-    use std::process::Stdio;
-
-    let paths = get_executable_paths();
-    let output = wsl_command(&paths.wsl)
-        .args(["--version"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output();
-
-    let output = match output {
-        Ok(o) => o,
-        Err(_) => return false,
+fn cached_id_support(cache: &OnceLock<bool>, query: impl FnOnce() -> Option<String>) -> bool {
+    if let Some(&value) = cache.get() {
+        return value;
+    }
+    // Do not serialize other requests behind a stalled version probe.
+    let Some(value) = query().as_deref().and_then(version_supports_id) else {
+        return false;
     };
-
-    let stdout = wsl_core::decode_wsl_output(&output.stdout);
-
-    // Parse "WSL version: X.Y.Z".
-    // Match "wsl version:" exactly (not "wslg version:", "wsl2 version:", etc.)
-    for line in stdout.lines() {
-        let lower = line.trim().to_lowercase();
-        if lower.starts_with("wsl version:") {
-            if let Some(version_str) = lower.split(':').nth(1) {
-                let version_str = version_str.trim();
-                return is_version_gte(version_str, 2, 4, 4);
-            }
-        }
-    }
-
-    // If we can't parse the version, assume older WSL without support
-    false
+    *cache.get_or_init(|| value)
 }
 
-/// Check if a version string "major.minor.patch..." is >= the given threshold.
-fn is_version_gte(version: &str, req_major: u32, req_minor: u32, req_patch: u32) -> bool {
-    let parts: Vec<u32> = version
-        .split('.')
-        .filter_map(|p| p.parse().ok())
-        .collect();
-
-    let major = parts.first().copied().unwrap_or(0);
-    let minor = parts.get(1).copied().unwrap_or(0);
-    let patch = parts.get(2).copied().unwrap_or(0);
-
-    (major, minor, patch) >= (req_major, req_minor, req_patch)
+fn version_supports_id(version: &str) -> Option<bool> {
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    let patch = parts.next()?.parse::<u32>().ok()?;
+    Some((major, minor, patch) >= (2, 4, 4))
 }
 
 #[cfg(test)]
@@ -233,29 +186,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_is_version_gte_above_threshold() {
-        assert!(is_version_gte("2.7.0.0", 2, 4, 4));
-        assert!(is_version_gte("2.6.3.0", 2, 4, 4));
-        assert!(is_version_gte("2.4.4.0", 2, 4, 4));
-        assert!(is_version_gte("3.0.0", 2, 4, 4));
+    fn distribution_ids_start_at_wsl_2_4_4() {
+        for version in ["2.4.4", "2.4.4.0", "2.7.0.0", "2.6.3.0", "3.0.0"] {
+            assert_eq!(version_supports_id(version), Some(true));
+        }
+        for version in ["2.4.3.0", "2.3.9.0", "1.9.9", "0.0.0"] {
+            assert_eq!(version_supports_id(version), Some(false));
+        }
     }
 
     #[test]
-    fn test_is_version_gte_below_threshold() {
-        assert!(!is_version_gte("2.4.3.0", 2, 4, 4));
-        assert!(!is_version_gte("2.3.9.0", 2, 4, 4));
-        assert!(!is_version_gte("1.9.9", 2, 4, 4));
-        assert!(!is_version_gte("0.0.0", 2, 4, 4));
+    fn transient_and_malformed_versions_do_not_poison_the_cache() {
+        let cache = OnceLock::new();
+        assert!(!cached_id_support(&cache, || None));
+        for value in ["", "Unknown", "2.4", "2.invalid.7.4"] {
+            assert!(!cached_id_support(&cache, || Some(value.into())));
+        }
+        assert_eq!(cache.get(), None);
+        assert!(cached_id_support(&cache, || Some("2.7.0.0".into())));
+        assert!(cached_id_support(&cache, || panic!("already probed")));
     }
 
     #[test]
-    fn test_is_version_gte_exact_threshold() {
-        assert!(is_version_gte("2.4.4", 2, 4, 4));
-    }
-
-    #[test]
-    fn test_is_version_gte_unparseable_returns_false() {
-        assert!(!is_version_gte("", 2, 4, 4));
-        assert!(!is_version_gte("not-a-version", 2, 4, 4));
+    fn a_confirmed_old_version_is_cached() {
+        let cache = OnceLock::new();
+        assert!(!cached_id_support(&cache, || Some("2.3.0".into())));
+        assert!(!cached_id_support(&cache, || panic!("already probed")));
     }
 }

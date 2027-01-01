@@ -5,17 +5,21 @@ All notable changes to WSL UI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.22.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.21.0...v0.22.0) (2026-12-31)
+## [0.22.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.21.0...v0.22.0) (2027-01-01)
 
 ### Features
 
-- Turn on **Keep running** on a distribution card to prevent WSL’s idle timeout while WSL UI is open. The switch is saved per distribution. It leaves stopped distributions alone and keeps your global timeout settings intact (#201, #231).
+- Turn on **Keep running** on a distribution card to prevent WSL’s idle timeout while WSL UI is open. The choice follows the distribution through a rename. It leaves stopped distributions and global timeouts alone (#201, #231).
 - Choose **Українська** in Settings to use WSL UI in Ukrainian. Installation and setup prompts also have updated translations in other languages (#221).
 - RLC (Rocky Linux from CIQ) now appears in the Red Hat family with its own logo (#211, #212).
 
 ### Fixes
 
-- Show the restart warning when `.wslconfig` changed after the WSL 2 VM started, even if a newer `wsl.exe` client is open (#143).
+- Check the current user’s WSL 2 VM when deciding whether `.wslconfig` changes need a restart. A newer `wsl.exe` client no longer hides the warning (#143).
+- Close the app and release held WSL sessions when **Quit** is selected, even after opening Quick Actions. Stop and shutdown cancel background checks that could restart a distribution.
+- Check the distribution’s registration before applying a switch or deleting it. A replacement with the same name now requires a new confirmation.
+- Preserve the last saved settings if a write fails. If the settings file cannot be read, keep the original for recovery.
+- Show the selected language when reopening Quick Actions and keep the **Keep running** switch inside its track in right-to-left languages.
 - Keep Quick Actions icons and the last line of Check Disk Usage output visible with larger Windows text (#232).
 - Keep the window accessible if the tray icon cannot be created. Move terminal launches off the UI thread and avoid holding a lock during native menu updates (#236).
 
@@ -25,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Maintenance
 
-- Update application, test and build dependencies, including Rustls, cookie, Undici, cross-spawn and Vite (#216, #217, #225, #227, #229, #235).
-- Add instructions to [back up and restore WSL UI settings](https://github.com/octasoft-ltd/wsl-ui/blob/v0.22.0/docs/USER-GUIDE.md#back-up-wsl-ui-settings) with the existing JSON files (#223).
+- Update application, test and build dependencies, including Rustls, WebPKI, URL, Undici, domutils and Vite. Run desktop tests in a separate profile to protect local preferences (#216, #217, #225, #227, #229, #235).
+- Add instructions to [back up and restore WSL UI settings](https://github.com/octasoft-ltd/wsl-ui/blob/v0.22.0/docs/USER-GUIDE.md#back-up-wsl-ui-settings), including the Microsoft Store installation path (#223).
 
 ## [0.21.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.20.0...v0.21.0) (2026-10-13)
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { useDistroStore } from "./distroStore";
+import * as settingsSync from "./settingsSync";
 import { useMountStore } from "./mountStore";
 import type { Distribution } from "../types/distribution";
 import { actionsService } from "../services/actionsService";
@@ -537,14 +538,25 @@ describe("distroStore", () => {
   });
 
   describe("deleteDistro", () => {
-    it("calls wslService.deleteDistribution", async () => {
-      vi.mocked(wslService.deleteDistribution).mockResolvedValue(undefined);
-      vi.mocked(wslService.listDistributions).mockResolvedValue([]);
-      vi.mocked(wslService.getDistributionDiskSize).mockResolvedValue(0);
+    it.each([
+      ["Command failed", "List timed out", false],
+      ["Delete timed out", "List failed", true],
+    ] as const)("shows timeout guidance for the deletion outcome %s", async (failure, refreshError, timeout) => {
+      vi.mocked(wslService.deleteDistribution).mockRejectedValueOnce(new Error(failure));
+      vi.mocked(wslService.listDistributions).mockRejectedValueOnce(new Error(refreshError));
+      await useDistroStore.getState().deleteDistro("Ubuntu", "confirmed");
+      expect(useDistroStore.getState()).toMatchObject({ error: failure, isTimeoutError: timeout });
+    });
 
-      await useDistroStore.getState().deleteDistro("Ubuntu");
-
-      expect(wslService.deleteDistribution).toHaveBeenCalledWith("Ubuntu");
+    it("does not substitute a replacement ID for the confirmed deletion", async () => {
+      const replacement = { ...mockDistributions[0], id: "replacement" };
+      useDistroStore.setState({ distributions: [replacement] });
+      vi.mocked(wslService.deleteDistribution).mockRejectedValueOnce("Registration changed");
+      vi.mocked(wslService.listDistributions).mockResolvedValue([replacement]);
+      await useDistroStore.getState().deleteDistro("Ubuntu", "confirmed");
+      expect(wslService.deleteDistribution).toHaveBeenCalledExactlyOnceWith("Ubuntu", "confirmed");
+      expect(useDistroStore.getState().distributions[0].id).toBe("replacement");
+      expect(useDistroStore.getState().error).toBe("Registration changed");
     });
 
     it("sets correct actionInProgress message", async () => {
@@ -552,7 +564,7 @@ describe("distroStore", () => {
       vi.mocked(wslService.listDistributions).mockResolvedValue([]);
       vi.mocked(wslService.getDistributionDiskSize).mockResolvedValue(0);
 
-      const deletePromise = useDistroStore.getState().deleteDistro("TestDistro");
+      const deletePromise = useDistroStore.getState().deleteDistro("TestDistro", "test-id");
 
       expect(useDistroStore.getState().actionInProgress).toBe(
         "Deleting TestDistro..."
@@ -799,10 +811,10 @@ describe("distroStore", () => {
 
       // Should only be called for running distros (Ubuntu and Alpine)
       expect(wslService.getDistributionOsInfo).toHaveBeenCalledTimes(2);
-      expect(wslService.getDistributionOsInfo).toHaveBeenCalledWith("Ubuntu");
-      expect(wslService.getDistributionOsInfo).toHaveBeenCalledWith("Alpine");
+      expect(wslService.getDistributionOsInfo).toHaveBeenCalledWith("Ubuntu", undefined);
+      expect(wslService.getDistributionOsInfo).toHaveBeenCalledWith("Alpine", undefined);
       expect(wslService.getDistributionOsInfo).not.toHaveBeenCalledWith(
-        "Debian"
+        "Debian", undefined
       );
     });
 
@@ -1103,6 +1115,47 @@ describe("distroStore", () => {
   });
 
   describe("race condition handling", () => {
+    it.each(["poll", "start"] as const)("does not reuse cached details or switch state after a name is re-registered during %s", async (reason) => {
+      const reload = vi.spyOn(settingsSync, "reloadSettings").mockResolvedValue(undefined);
+      try {
+        useDistroStore.setState({
+          distributions: [{ ...mockDistributions[0], id: "removed", osInfo: "Old", diskSize: 2048, diskSizeLastFetched: Date.now() }],
+        });
+        vi.mocked(wslService.listDistributions).mockResolvedValue([{ ...mockDistributions[0], id: "replacement" }]);
+        vi.mocked(wslService.getDistributionOsInfo).mockResolvedValue("New");
+        vi.mocked(wslService.getDistributionDiskSize).mockResolvedValue(4096);
+        if (reason === "start") {
+          vi.mocked(wslService.startDistribution).mockResolvedValueOnce(undefined);
+          await useDistroStore.getState().startDistro("Debian");
+        } else {
+          await useDistroStore.getState().fetchDistros(true);
+        }
+        expect(wslService.getDistributionOsInfo).toHaveBeenCalledWith("Ubuntu", "replacement");
+        expect(wslService.getDistributionDiskSize).toHaveBeenCalledWith("Ubuntu");
+        expect(useDistroStore.getState().distributions[0].id).toBe("replacement");
+        await useDistroStore.getState().fetchDistros(true);
+        // The dashboard now compares registration IDs directly.
+        expect(reload).not.toHaveBeenCalled();
+      } finally {
+        reload.mockRestore();
+      }
+    });
+
+    it("refreshes after a completed delete reports a settings cleanup failure", async () => {
+      const reload = vi.spyOn(settingsSync, "reloadSettings").mockResolvedValue(undefined);
+      try {
+        useDistroStore.setState({ distributions: [{ ...mockDistributions[0], id: "confirmed" }] });
+        vi.mocked(wslService.deleteDistribution).mockRejectedValueOnce(new Error("Deleted but unable to save"));
+        vi.mocked(wslService.listDistributions).mockResolvedValue([]);
+        await useDistroStore.getState().deleteDistro("Ubuntu", "confirmed");
+        expect(useDistroStore.getState().distributions).toEqual([]);
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(useDistroStore.getState().error).toContain("Deleted but unable to save");
+      } finally {
+        reload.mockRestore();
+      }
+    });
+
     it("should cancel in-flight background requests when fetchDistros is called again", async () => {
       // First set of distributions
       const firstDistros: Distribution[] = [

@@ -53,14 +53,23 @@ describe("Settings Page", () => {
   }
 
   describe("Navigation", () => {
-    it("switches to Ukrainian and keeps it across a reload", async () => {
+    it("updates an existing Quick Actions popup in Ukrainian and keeps the locale across a reload", async () => {
       const language = 'input[name="language"]';
+      await actions.openQuickActionsMenu("Ubuntu");
+      await actions.closeQuickActionsMenu();
       await actions.goToSettings();
       const original = await $(language + ":checked").getValue();
       try {
         await $(language + '[value="uk"]').click();
         await expect($("h1")).toHaveText("Налаштування");
         await waitForSettingsSaved();
+        await actions.goBackFromSettings();
+        await actions.openQuickActionsMenu("Ubuntu");
+        try {
+          await expect($(selectors.quickAction("info"))).toHaveText("Відомості про дистрибутив");
+        } finally {
+          await actions.closeQuickActionsMenu();
+        }
         await safeRefresh();
         await waitForAppReady();
         await expect($(selectors.settingsButton)).toHaveAttribute("title", "Налаштування");
@@ -69,6 +78,49 @@ describe("Settings Page", () => {
       } finally {
         if (await $(selectors.settingsButton).isDisplayed()) await actions.goToSettings();
         await $(language + '[value="' + original + '"]').click();
+        await waitForSettingsSaved();
+        await actions.goBackFromSettings();
+      }
+    });
+
+    it("mirrors the Keep running switch inside its track in Arabic", async () => {
+      const language = 'input[name="language"]';
+      const selector = selectors.distroCardByName("Debian") + ' [data-testid="keep-alive-toggle"]';
+      const initialChoice = await $(selector).getAttribute("aria-checked");
+      const setChoice = async (enabled: boolean) => {
+        const toggle = $(selector);
+        await toggle.waitForClickable();
+        if (await toggle.getAttribute("aria-checked") !== String(enabled)) await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-checked", String(enabled));
+        await expect(toggle).toHaveAttribute("aria-busy", "false");
+      };
+      await actions.goToSettings();
+      const originalLanguage = await $(language + ":checked").getValue();
+      try {
+        await $(language + '[value="ar"]').click();
+        await waitForSettingsSaved();
+        await actions.goBackFromSettings();
+        await expect($("html")).toHaveAttribute("dir", "rtl");
+        for (const enabled of [false, true]) {
+          await setChoice(enabled);
+          const gap = await browser.execute(async (selector) => {
+            const button = document.querySelector(selector)!;
+            const thumb = button.querySelector("span")!;
+            await Promise.all(thumb.getAnimations().map((animation) => animation.finished));
+            const track = button.getBoundingClientRect();
+            const knob = thumb.getBoundingClientRect();
+            return { left: knob.left - track.left, right: track.right - knob.right };
+          }, selector);
+          expect(gap.left).toBeGreaterThan(0);
+          expect(gap.right).toBeGreaterThan(0);
+          expect(gap.left < gap.right).toBe(enabled);
+        }
+      } finally {
+        if (await $(selectors.settingsButton).isDisplayed()) {
+          await setChoice(initialChoice === "true");
+          await actions.goToSettings();
+        }
+        await $(language + '[value="' + originalLanguage + '"]').click();
         await waitForSettingsSaved();
         await actions.goBackFromSettings();
       }

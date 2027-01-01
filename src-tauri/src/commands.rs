@@ -11,9 +11,10 @@ use crate::validation::{
     validate_new_distro_name, validate_url, validate_wsl_version,
 };
 use crate::wsl::resources::parse_memory_string;
-use crate::wsl::{reset_mock_state, set_mock_error, clear_mock_errors, set_stubborn_shutdown, was_force_shutdown_used, MockErrorType, CompactResult, Distribution, DistroResourceUsage, DistroState, VhdSizeInfo, WslResourceUsage, WslService, WslVersionInfo, WslPreflightStatus, MountedDisk, MountDiskOptions, PhysicalDisk, InstalledTerminal};
+use crate::wsl::{reset_mock_state, set_mock_error, clear_mock_errors, set_stubborn_shutdown, was_force_shutdown_used, MockErrorType, CompactResult, Distribution, DistroResourceUsage, VhdSizeInfo, WslResourceUsage, WslService, WslVersionInfo, WslPreflightStatus, MountedDisk, MountDiskOptions, PhysicalDisk, InstalledTerminal};
 use crate::wsl::executor::{terminal_executor, wsl_executor};
 use tauri::{AppHandle, Emitter, Manager};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime, UtcOffset};
 
 /// Combined resource stats response
 #[derive(serde::Serialize)]
@@ -59,13 +60,13 @@ pub async fn list_distributions() -> Result<Vec<Distribution>, String> {
     tokio::task::spawn_blocking(|| {
         // Capture epochs before reading state, so a stop or shutdown that
         // finishes while this list is being produced invalidates the reconcile.
-        let keep_alive_epochs = crate::keepalive::capture_enabled_epochs();
-        let distros = WslService::list_distributions()
+        let epochs = crate::keepalive::capture_inventory_epochs();
+        let mut distros = WslService::list_distributions()
             .map_err(AppError::from)
             .map_err(String::from)?;
         // Re-hold enabled distros that were started outside WSL UI (terminal,
         // external wsl), and reap sessions whose client has exited.
-        crate::keepalive::reconcile(&distros, &keep_alive_epochs);
+        crate::keepalive::reconcile(&mut distros, &epochs);
         Ok(distros)
     })
     .await
@@ -136,47 +137,13 @@ pub async fn stop_distribution(name: String) -> Result<(), String> {
 ///
 /// Enabling records the preference and holds a hidden session when the
 /// distribution is already running; it never starts a stopped distribution.
-/// Disabling releases the session. Returns the updated keep-alive list.
+/// Disabling releases the session. Both paths verify the displayed registration.
 #[tauri::command]
-pub async fn set_keep_alive_distro(name: String, enabled: bool) -> Result<Vec<String>, String> {
+pub async fn set_keep_alive_distro(name: String, id: Option<String>, enabled: bool) -> Result<(), String> {
     validate_distro_name(&name).map_err(|e| e.to_string())?;
-    tokio::task::spawn_blocking(move || {
-        crate::keepalive::apply_toggle(
-            &name,
-            enabled,
-            |value| {
-                settings::mutate_settings(|s| {
-                    s.keep_alive_distros = crate::keepalive::with_enabled(
-                        std::mem::take(&mut s.keep_alive_distros),
-                        &name,
-                        value,
-                    );
-                })
-                .map(|_| ())
-            },
-            |epoch| {
-                let distros = WslService::list_distributions()
-                    .map_err(AppError::from)
-                    .map_err(String::from)?;
-                let distro = distros
-                    .into_iter()
-                    .find(|d| d.name.eq_ignore_ascii_case(&name))
-                    .ok_or_else(|| format!("Distribution '{}' not found", name))?;
-                // Hold explicitly only when it is already running: a failed
-                // hold must not report success. A stopped distribution keeps
-                // just the preference and picks up its session from the list
-                // reconcile once the user starts it.
-                if distro.state == DistroState::Running {
-                    crate::keepalive::keep_alive(&name, distro.id.as_deref(), epoch)?;
-                }
-                Ok(())
-            },
-        )?;
-
-        Ok(settings::get_settings().keep_alive_distros)
-    })
-    .await
-    .map_err(|e| AppError::Other(format!("Task failed: {}", e)))?
+    tokio::task::spawn_blocking(move || crate::keepalive::set_enabled(&name, id.as_deref(), enabled))
+        .await
+        .map_err(|e| AppError::Other(format!("Task failed: {}", e)))?
 }
 
 #[tauri::command]
@@ -192,10 +159,10 @@ pub async fn force_stop_distribution(name: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn delete_distribution(name: String) -> Result<(), String> {
+pub async fn delete_distribution(name: String, id: Option<String>) -> Result<(), String> {
     validate_distro_name(&name).map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
-        WslService::delete_distribution(&name)
+        WslService::delete_distribution(&name, id.as_deref())
             .map_err(AppError::from)
             .map_err(String::from)
     })
@@ -470,10 +437,11 @@ pub async fn get_distro_gpu_status(name: String, id: Option<String>) -> Result<G
 
     tokio::task::spawn_blocking(move || {
         let output = wsl_executor()
-            .exec(
+            .exec_if_running(
                 &name,
                 id.as_deref(),
                 r#"echo "dxg:$(test -e /dev/dxg && echo 1 || echo 0),nvidia:$(test -e /usr/lib/wsl/lib/libcuda.so.1 && echo 1 || echo 0)""#,
+                crate::settings::get_timeout_config().quick_secs,
             )
             .map_err(|e| format!("Failed to check GPU status: {}", e))?;
 
@@ -527,10 +495,11 @@ pub async fn check_nvidia_container_toolkit(name: String, id: Option<String>) ->
     tokio::task::spawn_blocking(move || {
         // Check if nvidia-ctk is installed
         let toolkit_output = wsl_executor()
-            .exec(
+            .exec_if_running(
                 &name,
                 id.as_deref(),
                 r#"which nvidia-ctk 2>/dev/null && echo "toolkit_ok" || echo "toolkit_missing""#,
+                crate::settings::get_timeout_config().quick_secs,
             )
             .map_err(|e| format!("Failed to check toolkit: {}", e))?;
 
@@ -538,10 +507,11 @@ pub async fn check_nvidia_container_toolkit(name: String, id: Option<String>) ->
 
         // Check CDI spec exists
         let cdi_output = wsl_executor()
-            .exec(
+            .exec_if_running(
                 &name,
                 id.as_deref(),
                 r#"test -f /etc/cdi/nvidia.yaml && echo "cdi_ok" || echo "cdi_missing""#,
+                crate::settings::get_timeout_config().quick_secs,
             )
             .map_err(|e| format!("Failed to check CDI specs: {}", e))?;
 
@@ -550,10 +520,11 @@ pub async fn check_nvidia_container_toolkit(name: String, id: Option<String>) ->
         // List CDI devices if toolkit installed and CDI spec exists
         let cdi_devices = if toolkit_installed && cdi_specs_exist {
             let devices_output = wsl_executor()
-                .exec(
+                .exec_if_running(
                     &name,
                     id.as_deref(),
                     r#"nvidia-ctk cdi list 2>/dev/null | grep "nvidia.com/gpu" || true"#,
+                    crate::settings::get_timeout_config().quick_secs,
                 )
                 .map_err(|e| format!("Failed to list CDI devices: {}", e))?;
 
@@ -612,34 +583,55 @@ pub fn check_wsl_config_timeouts() -> WslConfigStatus {
 }
 
 fn config_pending_status(
-    modified: Option<chrono::DateTime<chrono::Utc>>,
-    started: Option<chrono::DateTime<chrono::Utc>>,
+    modified: Option<OffsetDateTime>,
+    started: Option<OffsetDateTime>,
 ) -> WslConfigPendingStatus {
     WslConfigPendingStatus {
         pending_restart: matches!((modified, started), (Some(edit), Some(boot)) if edit > boot),
-        config_modified: modified.map(|t| t.to_rfc3339()),
-        wsl_started: started.map(|t| t.to_rfc3339()),
+        config_modified: modified.and_then(|t| t.format(&Rfc3339).ok()),
+        wsl_started: started.and_then(|t| t.format(&Rfc3339).ok()),
     }
 }
 
-/// Prefer the lifetime of the utility VM. On older systems the oldest
-/// wslhost in this session is the closest available approximation.
-fn vm_start_from_processes(output: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
+/// CIM reports all utility VMs, but the script only emits WSL2 hosts verified
+/// for this user and session. An ambiguous query must leave the warning alone.
+fn vm_start_from_processes(output: &str) -> Result<Option<OffsetDateTime>, String> {
     let mut vm = None;
     let mut host = None;
     for line in output.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let (name, timestamp) = line.split_once(' ').ok_or("Missing WSL process creation time")?;
         let oldest = match name.to_ascii_lowercase().as_str() {
+            "vmmemwsl" if vm.is_some() => return Err("Multiple WSL VMs are running".into()),
             "vmmemwsl" => &mut vm,
             "wslhost.exe" => &mut host,
             _ => continue,
         };
-        let time = chrono::DateTime::parse_from_rfc3339(timestamp)
+        let time = OffsetDateTime::parse(timestamp, &Rfc3339)
             .map_err(|_| "Invalid WSL process creation time")?
-            .with_timezone(&chrono::Utc);
+            .checked_to_offset(UtcOffset::UTC)
+            .ok_or("Out-of-range WSL process creation time")?;
         *oldest = Some(time.min(oldest.unwrap_or(time)));
     }
-    Ok(vm.or(host))
+    match (vm, host) {
+        // A single VM without a matching host may be idle or belong to another
+        // user. A host older than the VM suggests a restart during the query.
+        (Some(boot), Some(first_host)) if boot <= first_host => Ok(Some(boot)),
+        (Some(_), _) => Err("Cannot attribute the WSL VM to this user".into()),
+        // Older Windows versions have no named vmmemWSL. Use only verified
+        // local hosts as an estimate, or report shutdown if neither was seen.
+        (None, host) => Ok(host),
+    }
+}
+
+/// Windows file times can exceed the range representable by RFC 3339.
+/// Reject those values without panicking or clearing a pending notification.
+fn config_file_time(value: std::time::SystemTime) -> Result<OffsetDateTime, String> {
+    let nanos = match value.duration_since(std::time::UNIX_EPOCH) {
+        Ok(delta) => delta.as_nanos() as i128,
+        Err(err) => -(err.duration().as_nanos() as i128),
+    };
+    OffsetDateTime::from_unix_timestamp_nanos(nanos)
+        .map_err(|_| "Out-of-range .wslconfig modification time".into())
 }
 
 /// Check whether .wslconfig was modified after the current WSL2 VM booted.
@@ -651,7 +643,7 @@ pub async fn check_wsl_config_pending() -> Result<WslConfigPendingStatus, String
     }
     let path = utils::get_user_profile().join(".wslconfig");
     let modified = match tokio::fs::metadata(path).await {
-        Ok(metadata) => metadata.modified().map_err(|e| e.to_string())?.into(),
+        Ok(metadata) => config_file_time(metadata.modified().map_err(|e| e.to_string())?)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Ok(config_pending_status(None, None));
         }
@@ -2420,7 +2412,21 @@ mod port_hex_conversion_tests {
 
 #[cfg(test)]
 mod config_pending_comparison_tests {
-    use chrono::{DateTime, Utc, TimeZone};
+    use super::{OffsetDateTime, Rfc3339};
+
+    #[test]
+    fn config_times_are_checked_and_preserve_windows_precision() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let too_late = UNIX_EPOCH + Duration::from_secs(253_402_300_800);
+        assert!(super::config_file_time(too_late).is_err());
+        let before = super::config_file_time(UNIX_EPOCH - Duration::from_nanos(100)).unwrap();
+        assert_eq!(before.unix_timestamp_nanos(), -100);
+    }
+
+    fn at(hour: u8) -> OffsetDateTime {
+        let value = format!("2024-01-15T{hour:02}:00:00Z");
+        OffsetDateTime::parse(&value, &Rfc3339).unwrap()
+    }
 
     #[cfg(windows)]
     #[tokio::test]
@@ -2433,7 +2439,7 @@ mod config_pending_comparison_tests {
     }
 
     // Exercise the same comparison that builds the Tauri response.
-    fn is_pending_restart(config_modified: Option<DateTime<Utc>>, wsl_started: Option<DateTime<Utc>>) -> bool {
+    fn is_pending_restart(config_modified: Option<OffsetDateTime>, wsl_started: Option<OffsetDateTime>) -> bool {
         super::config_pending_status(config_modified, wsl_started).pending_restart
     }
 
@@ -2445,8 +2451,66 @@ mod config_pending_comparison_tests {
              wslhost.exe 2024-01-15T11:00:00Z\r\n\
              VmmemWSL 2024-01-15T10:00:00+01:00\r\n",
         ).unwrap();
-        assert_eq!(started, Some(Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap()));
-        assert!(is_pending_restart(Some(Utc.with_ymd_and_hms(2024, 1, 15, 10, 0, 0).unwrap()), started));
+        assert_eq!(started, Some(at(9)));
+        assert!(is_pending_restart(Some(at(10)), started));
+    }
+
+    #[test]
+    fn multiple_users_vms_cannot_be_disambiguated_by_age() {
+        // The current user's VM could be either process, even if one host is visible.
+        let rows = "vmmemWSL 2024-01-15T09:00:00Z\n\
+                    vmmemWSL 2024-01-15T11:00:00Z\n\
+                    wslhost.exe 2024-01-15T11:01:00Z";
+        assert!(super::vm_start_from_processes(rows).is_err());
+    }
+
+    #[test]
+    fn an_uncorroborated_vm_cannot_create_or_clear_a_warning() {
+        // A foreign VM and a local VM with no visible hosts (e.g. idle)
+        // are indistinguishable. Only an empty inventory confirms shutdown.
+        assert!(super::vm_start_from_processes("vmmemWSL 2024-01-15T09:00:00Z").is_err());
+        assert!(super::vm_start_from_processes(
+            "wslhost.exe 2024-01-15T09:00:00Z\nvmmemWSL 2024-01-15T11:00:00Z",
+        ).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_a_current_user_wsl2_host_can_corroborate_the_vm() {
+        // Exercise the actual PowerShell query without accessing CIM or launching WSL.
+        let script = [
+            r#"
+            function Get-CimInstance {
+                $boot = [datetime]::Parse('2024-01-15T09:00:00Z').ToUniversalTime()
+                $hostArgs = 'wslhost.exe --vm-id {12345678-1234-1234-1234-123456789012} --handle 4'
+                [pscustomobject]@{ Name='vmmemWSL'; CreationDate=$boot }
+                [pscustomobject]@{ Name='wslhost.exe'; CreationDate=$boot.AddMinutes(1); CommandLine='wslhost.exe --handle 2' }
+                [pscustomobject]@{ Name='wslhost.exe'; CreationDate=$boot.AddMinutes(2); CommandLine=$hostArgs; Foreign=$true }
+                if ($localHost) {
+                    # A later host for the same VM exited before owner lookup.
+                    [pscustomobject]@{ Name='wslhost.exe'; CreationDate=$boot.AddMinutes(4); CommandLine=$hostArgs; Gone=$true }
+                    [pscustomobject]@{ Name='wslhost.exe'; CreationDate=$boot.AddMinutes(3); CommandLine=$hostArgs }
+                }
+            }
+            function Invoke-CimMethod($InputObject) {
+                if ($InputObject.Gone) { throw 'Host exited' }
+                $ownerSid = if ($InputObject.Foreign) { 'other' } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+                [pscustomobject]@{ ReturnValue=0; Sid=$ownerSid }
+            }
+            $query = {
+            "#,
+            include_str!("wsl/vm_start.ps1"),
+            "\n}\n$localHost = $false\n& $query\n'---'\n$localHost = $true\n& $query",
+        ].concat();
+        let output = crate::utils::hidden_command("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let (foreign, local) = stdout.split_once("---").unwrap();
+        assert!(super::vm_start_from_processes(foreign).is_err());
+        assert_eq!(super::vm_start_from_processes(local).unwrap(),
+            Some(at(9)));
     }
 
     #[test]
@@ -2454,7 +2518,7 @@ mod config_pending_comparison_tests {
         let started = super::vm_start_from_processes(
             "wslhost.exe 2024-01-15T10:00:00Z\nwslhost.exe 2024-01-15T09:00:00Z",
         ).unwrap();
-        assert_eq!(started, Some(Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap()));
+        assert_eq!(started, Some(at(9)));
     }
 
     #[test]
@@ -2472,37 +2536,37 @@ mod config_pending_comparison_tests {
 
     #[test]
     fn returns_true_when_config_modified_after_wsl_started() {
-        let wsl_started = Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap();
-        let config_modified = Utc.with_ymd_and_hms(2024, 1, 15, 10, 0, 0).unwrap();
+        let wsl_started = at(9);
+        let config_modified = at(10);
 
         assert!(is_pending_restart(Some(config_modified), Some(wsl_started)));
     }
 
     #[test]
     fn returns_false_when_config_modified_before_wsl_started() {
-        let config_modified = Utc.with_ymd_and_hms(2024, 1, 15, 8, 0, 0).unwrap();
-        let wsl_started = Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap();
+        let config_modified = at(8);
+        let wsl_started = at(9);
 
         assert!(!is_pending_restart(Some(config_modified), Some(wsl_started)));
     }
 
     #[test]
     fn returns_false_when_times_are_equal() {
-        let time = Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap();
+        let time = at(9);
 
         assert!(!is_pending_restart(Some(time), Some(time)));
     }
 
     #[test]
     fn returns_false_when_no_config_modified_time() {
-        let wsl_started = Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap();
+        let wsl_started = at(9);
 
         assert!(!is_pending_restart(None, Some(wsl_started)));
     }
 
     #[test]
     fn returns_false_when_no_wsl_started_time() {
-        let config_modified = Utc.with_ymd_and_hms(2024, 1, 15, 10, 0, 0).unwrap();
+        let config_modified = at(10);
 
         assert!(!is_pending_restart(Some(config_modified), None));
     }
@@ -2514,9 +2578,10 @@ mod config_pending_comparison_tests {
 
     #[test]
     fn handles_subsecond_differences() {
-        // Config modified 1 second after WSL started
-        let wsl_started = Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 0).unwrap();
-        let config_modified = Utc.with_ymd_and_hms(2024, 1, 15, 9, 0, 1).unwrap();
+        let wsl_started = at(9);
+        let config_modified = wsl_started + time::Duration::nanoseconds(100);
+        let status = super::config_pending_status(Some(config_modified), Some(wsl_started));
+        assert_eq!(status.config_modified.as_deref(), Some("2024-01-15T09:00:00.0000001Z"));
 
         assert!(is_pending_restart(Some(config_modified), Some(wsl_started)));
     }

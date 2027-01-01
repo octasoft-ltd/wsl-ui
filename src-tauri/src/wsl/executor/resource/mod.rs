@@ -71,7 +71,7 @@ pub trait ResourceMonitor: Send + Sync {
     fn get_system_total_memory(&self) -> Option<u64>;
 
     /// Get resource usage for a specific running distribution
-    fn get_distro_resource_usage(&self, distro: &str) -> Result<DistroResourceUsage, WslError>;
+    fn get_distro_resource_usage(&self, distro: &str, id: Option<&str>) -> Result<DistroResourceUsage, WslError>;
 
     // === Registry Queries ===
 

@@ -1,6 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { wslService } from "../services/wslService";
 import { useDistroStore } from "../store/distroStore";
 import { useNotificationStore } from "../store/notificationStore";
 import { Portal } from "./ui/Portal";
@@ -44,7 +43,8 @@ export function RenameDialog({
   const [updateShortcut, setUpdateShortcut] = useState(true);
   const [isRenaming, setIsRenaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { distributions, fetchDistros } = useDistroStore();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const { distributions, renameDistro } = useDistroStore();
   const { addNotification } = useNotificationStore();
 
   // Reset state when dialog opens with new distro
@@ -84,6 +84,8 @@ export function RenameDialog({
   if (!isOpen) return null;
 
   const handleRename = async () => {
+    if (isRenaming) return;
+    const dialog = dialogRef.current;
     const trimmedName = newName.trim();
 
     if (!trimmedName) {
@@ -117,19 +119,28 @@ export function RenameDialog({
     setIsRenaming(true);
 
     try {
-      await wslService.renameDistribution(
+      const oldName = await renameDistro(
         distroId,
         trimmedName,
         updateTerminalProfile,
         updateShortcut
       );
-      await fetchDistros();
+      if (oldName === null) {
+        // A refresh can unmount the card while the command is pending.
+        // Keep the dashboard banner when this dialog can no longer show it.
+        if (!dialog || dialogRef.current !== dialog) return;
+        const { error, errorId, clearError } = useDistroStore.getState();
+        setError(error ?? t("common:errors.unknown"));
+        // The open dialog owns this error. Avoid a duplicate dashboard banner.
+        if (error) clearError(errorId);
+        return;
+      }
       addNotification({
         type: "success",
         title: t('rename.successTitle'),
-        message: t('rename.successMessage', { oldName: currentName, newName: trimmedName }),
+        message: t('rename.successMessage', { oldName, newName: trimmedName }),
       });
-      handleClose();
+      onClose();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : String(err)
@@ -140,6 +151,7 @@ export function RenameDialog({
   };
 
   const handleClose = () => {
+    if (isRenaming) return;
     setNewName(currentName);
     setError(null);
     onClose();
@@ -164,6 +176,7 @@ export function RenameDialog({
 
         {/* Dialog */}
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           data-testid="rename-dialog"

@@ -1639,6 +1639,12 @@ If a distribution goes offline after about 15 seconds, open its card, enable **K
 
 If it still stops, check the WSL UI log for a keep-alive error. Confirm the name in `wsl --list --verbose`. A stopped distribution stays stopped when you enable the switch or reopen WSL UI.
 
+If the switch reports a registration error, refresh the list after installation or renaming finishes. The switch uses WSL's registration ID, so a new distribution with a reused name starts with the switch off.
+
+If WSL UI cannot save the choice, check free space and write access to your [active settings file](USER-GUIDE.md#back-up-wsl-ui-settings). An unsuccessful enable releases any session it just created. An unsuccessful disable leaves the original setting in effect. Choose **Quit** to release all hidden sessions immediately. If deletion succeeded but cleanup failed, the unused ID cannot enable a different distribution.
+
+If WSL UI cannot read or parse an existing `settings.json`, it starts with defaults and blocks changes to that file for the session. Quit WSL UI and copy the original file to a safe location. Check its permissions and JSON syntax or restore your backup, then restart the app. To start over, move the original file aside while WSL UI is closed.
+
 ## Template for New Issues
 
 ```markdown
