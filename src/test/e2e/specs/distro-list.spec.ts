@@ -20,41 +20,45 @@ describe("Distribution List", () => {
   setupHooks.standard();
 
   describe("Initial Load", () => {
-    it("@smoke fits two complete rows at 1280 × 720 and on a narrow desktop", async () => {
-      const layouts = await browser.execute(async (selector) => {
-        await document.fonts.ready;
-        const main = document.querySelector("main")!;
-        const shell = main.parentElement!;
-        const footer = document.querySelector("footer")!;
-        const cards = Array.from(main.querySelectorAll<HTMLElement>(selector)).slice(0, 6);
-        // Windows caps native windows on small desktops (1028px on hosted
-        // runners). Lay out the live dashboard at both widths without zoom.
-        const previous = shell.style.width;
+    // A small Windows desktop may cap the native window at 1028px. Exercise
+    // each layout on a fresh dashboard and wait for WebView2 to apply its width.
+    for (const width of [1280, 1024]) {
+      it(`@smoke fits two complete rows at ${width} × 720`, async () => {
+        const shell = $("main").parentElement();
+        const previous = await shell.execute((element, width) => {
+          const oldWidth = element.style.width;
+          element.style.width = width + "px";
+          return oldWidth;
+        }, width);
         try {
-          return [1280, 1024].map(width => {
-            shell.style.width = width + "px";
+          await browser.waitUntil(async () => (await shell.getSize("width")) === width, {
+            timeoutMsg: `Dashboard did not resize to ${width}px`,
+          });
+          const layout = await browser.execute(async (selector) => {
+            await document.fonts.ready;
+            const main = document.querySelector("main")!;
+            const footer = document.querySelector("footer")!;
+            const cards = Array.from(main.querySelectorAll<HTMLElement>(selector)).slice(0, 6);
             const bottom = Math.min(main.getBoundingClientRect().bottom, footer.getBoundingClientRect().top);
             return {
-              size: [shell.clientWidth, shell.clientHeight],
+              height: main.parentElement!.clientHeight,
               scroll: main.scrollTop,
               rows: cards.map(card => card.offsetTop),
               clipped: cards.filter(card => card.getBoundingClientRect().bottom > bottom ||
                 card.scrollWidth > card.clientWidth).map(card => card.querySelector("h3")!.textContent),
             };
-          });
+          }, selectors.distroCard);
+          expect(layout.height).toBe(720);
+          expect(layout.scroll).toBe(0);
+          const [first, , , second] = layout.rows;
+          expect(second).toBeGreaterThan(first);
+          expect(layout.rows).toEqual([first, first, first, second, second, second]);
+          expect(layout.clipped).toEqual([]);
         } finally {
-          shell.style.width = previous;
+          await shell.execute((element, previous) => { element.style.width = previous; }, previous);
         }
-      }, selectors.distroCard);
-      expect(layouts.map(layout => layout.size)).toEqual([[1280, 720], [1024, 720]]);
-      for (const { scroll, rows, clipped } of layouts) {
-        expect(scroll).toBe(0);
-        const [first, , , second] = rows;
-        expect(second).toBeGreaterThan(first);
-        expect(rows).toEqual([first, first, first, second, second, second]);
-        expect(clipped).toEqual([]);
-      }
-    });
+      });
+    }
 
     it("@smoke shows Keep running help without moving the card or toggling the switch", async () => {
       const card = $(selectors.distroCardByName("Debian"));
