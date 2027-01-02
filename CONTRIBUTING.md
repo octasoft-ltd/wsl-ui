@@ -261,7 +261,8 @@ npm run test:coverage
 ### E2E Tests
 
 Quit WSL UI before running desktop tests on Windows. The runner starts a fresh
-copy of the app with mock WSL and an isolated profile.
+copy of the app with mock WSL and an isolated profile. Leave the test window in
+the foreground. Switching apps dismisses native menus during a test.
 
 ```powershell
 npm run tauri:build:debug

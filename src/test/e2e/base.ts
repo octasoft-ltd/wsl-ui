@@ -170,81 +170,88 @@ export async function isElementDisplayed(selector: string): Promise<boolean> {
   }
 }
 
-/**
- * Common action helpers for interacting with the UI.
- * These consolidate duplicated code from individual test files.
- */
-export const actions = {
-  /**
-   * Open quick actions menu for a distribution
-   * @param distroName - Name of the distribution
-   * @returns The menu element
-   */
-  openQuickActionsMenu: async (distroName: string): Promise<WebdriverIO.Element> => {
-    // Context switching does not activate the native window. Request focus
-    // immediately before the interaction, as a real click on this window would.
-    await focusMainWindow();
+// EdgeDriver can see a hidden WebView and even give it DOM focus again. Both
+// windows use the same isolated WebView2 profile. Observe the app's actual
+// session events without switching windows (which would dismiss the menu).
+const menuSessionKey = "wdio:quick-actions-session";
+
+async function observeMenuSession(): Promise<void> {
+  await browser.execute(async (key) => {
+    const page = window as Window & { __wdioMenuListener?: boolean };
+    localStorage.removeItem(key);
+    if (page.__wdioMenuListener) return;
+
+    type MenuEvent = { payload: { popupType: string; sessionId: string } };
+    // @ts-expect-error - Tauri global API is enabled in the desktop app.
+    const { listen } = window.__TAURI__.event;
+    await listen("popup-content-ready", ({ payload }: MenuEvent) => {
+      if (payload.popupType === "quick-actions") localStorage.setItem(key, payload.sessionId);
+    });
+    await listen("popup-close", ({ payload }: MenuEvent) => {
+      if (localStorage.getItem(key) === payload.sessionId) localStorage.setItem(key, "dismissed");
+    });
+    page.__wdioMenuListener = true;
+  }, menuSessionKey);
+}
+
+async function menuStillOpen(): Promise<boolean> {
+  const status = await browser.execute((key) => ({
+    session: localStorage.getItem(key),
+    focused: document.hasFocus(),
+  }), menuSessionKey);
+  if (status.session === "dismissed") return false;
+  if (!status.session || !status.focused) throw new Error("Quick Actions has no active, focused session");
+  return true;
+}
+
+async function prepareMenu(distroName: string, manage: boolean): Promise<WebdriverIO.Element> {
+  // Only reopen after a confirmed dismissal during setup. No menu command
+  // executes here, so a rename, export or other action is never replayed.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await switchToMainWindow();
     const card = await $(selectors.distroCardByName(distroName));
     await card.waitForDisplayed({ timeout: 5000 });
     const quickActionsButton = await card.$(selectors.quickActionsButton);
+    // The app dismisses the menu on scroll. Finish moving a newly installed
+    // or off-screen card into view before EdgeDriver opens its native popup.
+    await quickActionsButton.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    await card.waitForStable({ timeout: 5000 });
     await quickActionsButton.waitForClickable({ timeout: 5000 });
+    await observeMenuSession();
+    await focusMainWindow();
     await quickActionsButton.click();
 
-    // The popup retains its HTML while hidden. Check native readiness from
-    // the main window (the popup deliberately has minimal permissions), and
-    // wait for the trigger to acknowledge the show/focus handshake.
+    let dismissed = false;
     let popupStatus: Record<string, unknown> = {};
     await browser.waitUntil(async () => {
-      const nativeState = await browser.execute(async () => {
-        // @ts-expect-error - Tauri global API is enabled for the desktop app.
-        return window.__TAURI__.window.Window.getByLabel("quick-actions-popup")
-          .then(async (popup: { isVisible(): Promise<boolean>; isFocused(): Promise<boolean> } | null) => {
-            if (!popup) return { visible: false, focused: false };
-            const [visible, focused] = await Promise.all([popup.isVisible(), popup.isFocused()]);
-            return { visible, focused };
-          })
-          .catch((error: unknown) => ({ error: String(error) }));
-      }) as { visible?: boolean; focused?: boolean; error?: string };
-      if (nativeState.error) throw new Error(nativeState.error);
+      const state = await browser.execute(async (key) => {
+        const session = localStorage.getItem(key);
+        // @ts-expect-error - Tauri global API is enabled in the desktop app.
+        const popup = await window.__TAURI__.window.Window.getByLabel("quick-actions-popup");
+        const [visible, focused] = popup
+          ? await Promise.all([popup.isVisible(), popup.isFocused()])
+          : [false, false];
+        return { session, visible, focused };
+      }, menuSessionKey);
       const expanded = await quickActionsButton.getAttribute("aria-expanded");
-      popupStatus = { ...nativeState, expanded };
-      return nativeState.visible === true && nativeState.focused === true && expanded === "true";
+      popupStatus = { ...state, expanded };
+      dismissed = state.session === "dismissed" && !state.visible && expanded === "false";
+      return dismissed || (!!state.session && state.session !== "dismissed" &&
+        state.visible && state.focused && expanded === "true");
     }, { timeout: 5000, interval: 100, timeoutMsg: `Quick actions popup was not ready for '${distroName}'` })
       .catch((error: Error) => { throw new Error(`${error.message}; last state: ${JSON.stringify(popupStatus)}`); });
+    if (dismissed) continue;
 
+    await switchToQuickActionsPopup();
+    const menu = await $(selectors.quickActionsMenu);
     await browser.waitUntil(
-      async () => {
-        try {
-          await switchToQuickActionsPopup();
-          return true;
-        } catch {
-          await switchToMainWindow();
-          return false;
-        }
-      },
-      { timeout: 5000, timeoutMsg: "Quick Actions popup WebView did not appear" }
-    );
-
-    // Verify this is the requested distro's content, not the previous menu.
-    await browser.waitUntil(
-      async () => {
-        const menu = await $(selectors.quickActionsMenu);
-        return await menu.isDisplayed() &&
-          (await menu.getAttribute("aria-label"))?.endsWith(`: ${distroName}`) === true;
-      },
+      async () => await menu.isDisplayed() &&
+        (await menu.getAttribute("aria-label"))?.endsWith(`: ${distroName}`) === true,
       { timeout: 5000, interval: 100, timeoutMsg: `Quick actions menu did not show '${distroName}'` }
     );
+    if (!await menuStillOpen()) continue;
+    if (!manage) return menu;
 
-    return (await $(selectors.quickActionsMenu)) as unknown as WebdriverIO.Element;
-  },
-
-  /**
-   * Open the manage submenu for a distribution
-   * @param distroName - Name of the distribution
-   * @returns The manage submenu element
-   */
-  openManageSubmenu: async (distroName: string): Promise<WebdriverIO.Element> => {
-    await actions.openQuickActionsMenu(distroName);
     const manageButton = await $(selectors.manageSubmenu);
     await manageButton.waitForClickable({ timeout: 5000 });
     await manageButton.click();
@@ -254,9 +261,18 @@ export const actions = {
       async () => isElementDisplayed(selectors.compactAction),
       { timeout: 5000, timeoutMsg: "Manage submenu did not expand" }
     );
+    if (await menuStillOpen()) return manageButton;
+  }
+  throw new Error(`Quick Actions for '${distroName}' was dismissed twice. Leave the desktop in the foreground.`);
+}
 
-    return (await $(selectors.manageSubmenu)) as unknown as WebdriverIO.Element;
-  },
+/**
+ * Common action helpers for interacting with the UI.
+ * These consolidate duplicated code from individual test files.
+ */
+export const actions = {
+  openQuickActionsMenu: (distroName: string) => prepareMenu(distroName, false),
+  openManageSubmenu: (distroName: string) => prepareMenu(distroName, true),
 
   /**
    * Open clone dialog for a distribution
