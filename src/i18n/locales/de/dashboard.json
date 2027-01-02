@@ -29,6 +29,8 @@
     "keepAliveTooltip": "Hält eine versteckte WSL-Sitzung für diese Distribution, solange WSL UI geöffnet ist; wird beim Stoppen oder Beenden der App freigegeben",
     "openTerminal": "Terminal öffnen",
     "openRdp": "Remotedesktop öffnen",
+    "terminalShort": "Terminal",
+    "rdpShort": "RDP",
     "quickActions": "Schnellaktionen",
     "deleteDistro": "Distribution löschen",
     "ipTooltip": "Klicken, um IP-Adresse zu kopieren"

@@ -130,5 +130,18 @@
     "reportIssue": "Sorun Bildir",
     "octasoftWebsite": "Octasoft Ltd Web Sitesi",
     "microsoftDocs": "Microsoft WSL Belgeleri"
+  },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Docker'a nasıl erişilir",
+    "howItWorksText": "Ağ bağlantısı yok, arka plan istemcisi yok ve parola yok. Uygulama, seçili dağıtım içinde wsl.exe aracılığıyla komutlar çalıştırır ve o dağıtımın kendi Docker Engine'ine yerel Unix soketi (/var/run/docker.sock) üzerinden bağlanır. curl mevcut olduğunda, anlık görüntüler Engine HTTP API'sini doğrudan okur; aksi halde otomatik olarak docker CLI'ya geri döner. Canlı CPU/bellek tek bir docker stats akışından gelir ve eylemler docker start/stop/rm/... komutlarını argüman dizileriyle çalıştırır, asla bir kabuk dizesiyle değil.",
+    "requirementsTitle": "Gereksinimler",
+    "requirementsText": "Dağıtımda Docker Engine kurulu olmalıdır (Docker Desktop yalnızca WSL entegrasyonu soketi sağlıyorsa sayılır), dockerd daemon'u çalışıyor olmalıdır ve WSL kullanıcınızın sokete okuma/yazma erişimi olmalıdır — normalde docker grubunun üyesi olarak.",
+    "noPasswordTitle": "Parola gerekmez",
+    "noPasswordText": "Docker'ın yerel erişim denetimi parola değil, soketin dosya izinleridir (root:docker, 0660). Uygulama hiçbir zaman parola istemez veya saklamaz ve asla sudo çalıştırmaz. Soket erişimi olmadan, bir ipucuyla birlikte izin reddedildi hatası alırsınız; daemon çalışmıyorsa daemon kullanılamıyor hatası alırsınız. dockerd'u ilk kez başlatmak size bağlıdır ve genellikle sudo gerektirir.",
+    "otherMachinesTitle": "Başka bir bilgisayarda kullanma",
+    "otherMachinesText": "Hiçbir şey bu makineye bağlı değildir. WSL 2 ve gereksinimleri karşılayan bir dağıtıma sahip herhangi bir PC kutudan çıktığı gibi çalışır; curl olmadan minimal dağıtımlar basitçe CLI path'i kullanır. Rootless Docker veya özel DOCKER_HOST, DOCKER_CONTEXT ya da Docker context ayarları otomatik olarak docker CLI'ya geri döner, böylece uygulama her zaman docker'ın kendisiyle aynı motoruna ulaşır.",
+    "setupTitle": "Tek seferlik hazırlık (Ubuntu örneği)",
+    "setupText": "Dağıtım içinde çalıştırın:"
   }
 }

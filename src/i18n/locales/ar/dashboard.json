@@ -29,6 +29,8 @@
     "keepAliveTooltip": "إبقاء جلسة WSL مخفية لهذه التوزيعة أثناء فتح WSL UI؛ يُحرَّر عند الإيقاف أو إغلاق التطبيق",
     "openTerminal": "فتح الطرفية",
     "openRdp": "فتح سطح المكتب البعيد",
+    "terminalShort": "الطرفية",
+    "rdpShort": "سطح المكتب البعيد",
     "quickActions": "إجراءات سريعة",
     "deleteDistro": "حذف التوزيعة",
     "ipTooltip": "انقر لنسخ عنوان IP"

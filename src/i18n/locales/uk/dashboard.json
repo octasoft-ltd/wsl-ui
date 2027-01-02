@@ -31,7 +31,9 @@
     "openRdp": "Відкрити віддалений робочий стіл",
     "quickActions": "Швидкі дії",
     "deleteDistro": "Видалити дистрибутив",
-    "ipTooltip": "Натисніть, щоб скопіювати IP-адресу"
+    "ipTooltip": "Натисніть, щоб скопіювати IP-адресу",
+    "terminalShort": "Terminal",
+    "rdpShort": "RDP"
   },
   "deleteDialog": {
     "title": "Видалити дистрибутив",

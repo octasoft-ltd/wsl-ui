@@ -180,7 +180,9 @@
       "30seconds": "30 segundos",
       "1minute": "1 minuto",
       "2minutes": "2 minutos"
-    }
+    },
+    "docker": "Janela do Docker",
+    "dockerDesc": "Com que frequência a janela do Docker atualiza contêineres, imagens, volumes, redes e uso de disco; três vezes mais rápido com contêineres em execução e bem mais lento quando o engine não responde."
   },
   "timeouts": {
     "title": "Tempos limite do WSL",

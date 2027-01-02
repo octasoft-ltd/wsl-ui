@@ -180,7 +180,9 @@
       "30seconds": "30 saniye",
       "1minute": "1 dakika",
       "2minutes": "2 dakika"
-    }
+    },
+    "docker": "Docker penceresi",
+    "dockerDesc": "Docker penceresinin kap, imaj, volume, ağ ve disk kullanımını yenileme sıklığı; kapsayıcılar çalışırken üç kat hızlı, motor erişilemezken çok daha yavaş."
   },
   "timeouts": {
     "title": "WSL Zaman Aşımları",

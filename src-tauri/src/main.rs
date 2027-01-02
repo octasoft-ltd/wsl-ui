@@ -5,6 +5,7 @@ mod actions;
 mod commands;
 mod constants;
 mod distro_catalog;
+mod docker;
 mod download;
 mod error;
 mod keepalive;
@@ -216,6 +217,11 @@ fn main() -> std::process::ExitCode {
         })
         .on_window_event(|window, event| {
             if window.label() != "main" {
+                // Docker window closes normally; release its streams/target.
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    docker::stop_all_streams();
+                    docker::clear_docker_window_target();
+                }
                 return;
             }
             // Handle close based on user preference
@@ -375,6 +381,50 @@ fn main() -> std::process::ExitCode {
             // GPU commands
             get_distro_gpu_status,
             check_nvidia_container_toolkit,
+            // Docker commands
+            docker::docker_container_action,
+            docker::docker_container_logs,
+            docker::docker_container_create,
+            docker::docker_container_create_start,
+            docker::docker_container_preview,
+            docker::docker_container_update,
+            docker::docker_container_rename,
+            docker::docker_container_console,
+            docker::docker_snapshot,
+            docker::docker_stats_start,
+            docker::docker_stats_stop,
+            docker::docker_logs_start,
+            docker::docker_logs_stop,
+            docker::docker_remove_image,
+            docker::docker_prune_images,
+            docker::docker_prune_images_start,
+            docker::docker_volume_create,
+            docker::docker_remove_volume,
+            docker::docker_prune_volumes,
+            docker::docker_prune_volumes_start,
+            docker::docker_network_create,
+            docker::docker_remove_network,
+            docker::docker_image_pull_start,
+            docker::docker_image_pull_stop,
+            docker::docker_task_stop,
+            docker::docker_system_df,
+            docker::docker_prune_system,
+            docker::docker_prune_system_start,
+            docker::docker_compose_read,
+            docker::docker_compose_save,
+            docker::docker_compose_delete,
+            docker::docker_compose_action,
+            docker::docker_compose_action_start,
+            docker::docker_compose_logs_start,
+            docker::docker_engine_config_get,
+            docker::docker_engine_config_save,
+            docker::docker_engine_restart,
+            docker::docker_engine_restart_start,
+            docker::docker_events_start,
+            docker::docker_events_stop,
+            docker::docker_registry_login,
+            docker::open_docker_window,
+            docker::docker_window_target,
         ])
         .build(tauri::generate_context!());
 
@@ -389,6 +439,7 @@ fn main() -> std::process::ExitCode {
     };
     app.run(|_app_handle, event| {
         if let tauri::RunEvent::Exit = event {
+            docker::stop_all_streams();
             keepalive::release_all();
         }
     });

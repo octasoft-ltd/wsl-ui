@@ -180,7 +180,9 @@
       "30seconds": "30 secondi",
       "1minute": "1 minuto",
       "2minutes": "2 minuti"
-    }
+    },
+    "docker": "Finestra Docker",
+    "dockerDesc": "Frequenza con cui la finestra Docker aggiorna container, immagini, volumi, reti e spazio usato; tre volte più rapida con container in esecuzione, molto più lenta se il motore non è raggiungibile."
   },
   "timeouts": {
     "title": "Timeout WSL",

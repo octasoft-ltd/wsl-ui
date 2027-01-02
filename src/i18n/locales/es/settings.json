@@ -180,7 +180,9 @@
       "30seconds": "30 segundos",
       "1minute": "1 minuto",
       "2minutes": "2 minutos"
-    }
+    },
+    "docker": "Ventana de Docker",
+    "dockerDesc": "Cada cuánto actualiza la ventana de Docker contenedores, imágenes, volúmenes, redes y uso de disco; tres veces más rápido mientras hay contenedores en ejecución y mucho más lento si el motor no responde."
   },
   "timeouts": {
     "title": "Tiempos de espera de WSL",

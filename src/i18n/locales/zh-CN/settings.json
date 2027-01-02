@@ -180,7 +180,9 @@
       "30seconds": "30 秒",
       "1minute": "1 分钟",
       "2minutes": "2 分钟"
-    }
+    },
+    "docker": "Docker 窗口",
+    "dockerDesc": "Docker 窗口刷新容器、镜像、数据卷、网络和磁盘占用的间隔。有容器在运行时快约三倍，引擎连不上时会明显放慢。"
   },
   "timeouts": {
     "title": "WSL 超时",

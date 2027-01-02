@@ -180,7 +180,9 @@
       "30seconds": "30 秒",
       "1minute": "1 分鐘",
       "2minutes": "2 分鐘"
-    }
+    },
+    "docker": "Docker 視窗",
+    "dockerDesc": "Docker 視窗重新整理容器、映像、儲存區、網路與磁碟佔用的間隔。有容器執行時約快三倍，無法連線引擎時會明顯放慢。"
   },
   "timeouts": {
     "title": "WSL 逾時",

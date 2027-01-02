@@ -130,5 +130,18 @@
     "reportIssue": "Relatar um problema",
     "octasoftWebsite": "Site da Octasoft Ltd",
     "microsoftDocs": "Documentação WSL da Microsoft"
+  },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Como o Docker é acessado",
+    "howItWorksText": "Não há conexão de rede, nem cliente em segundo plano, nem senha. O aplicativo executa comandos por meio do wsl.exe dentro da distribuição selecionada e se comunica com o Docker Engine da própria distribuição por seu socket Unix local (/var/run/docker.sock). Quando o curl está disponível, os instantâneos leem a HTTP API do Engine diretamente e, caso contrário, recorrem automaticamente à CLI do docker. O uso de CPU/memória ao vivo vem de um único stream do docker stats, e as ações executam docker start/stop/rm/... com arrays de argumentos, nunca uma string de shell.",
+    "requirementsTitle": "Requisitos",
+    "requirementsText": "A distribuição deve ter o Docker Engine instalado (o Docker Desktop só conta se a integração com WSL fornecer o socket), o daemon dockerd deve estar em execução e seu usuário do WSL deve ter acesso de leitura/gravação ao socket — normalmente por fazer parte do grupo docker.",
+    "noPasswordTitle": "Nenhuma senha necessária",
+    "noPasswordText": "O controle de acesso local do Docker são as permissões de arquivo do socket (root:docker, 0660), não uma senha. O aplicativo nunca solicita nem armazena uma senha e nunca executa sudo. Sem acesso ao socket, você recebe um erro de permissão negada com uma dica; se o daemon não estiver em execução, você recebe um erro de daemon indisponível. Iniciar o dockerd pela primeira vez é responsabilidade sua e normalmente exige sudo.",
+    "otherMachinesTitle": "Usando em outro computador",
+    "otherMachinesText": "Nada está vinculado a esta máquina. Qualquer PC com WSL 2 e uma distribuição que atenda aos requisitos funciona imediatamente; distribuições mínimas sem curl simplesmente usam o caminho da CLI. O Rootless Docker ou configurações personalizadas de DOCKER_HOST, DOCKER_CONTEXT ou de contexto do Docker recorrem automaticamente à CLI do docker, de modo que o aplicativo sempre alcança o mesmo engine que o próprio docker.",
+    "setupTitle": "Preparação única (exemplo com Ubuntu)",
+    "setupText": "Execute dentro da distribuição:"
   }
 }
