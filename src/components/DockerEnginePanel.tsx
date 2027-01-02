@@ -441,17 +441,25 @@ export function DockerEnginePanel({
     // Guard as well as disabling the button: an unread daemon.json must never be replaced
     // with an empty draft, however the save was triggered.
     if (!configLoaded || saving || busy) return;
+    const savingConfig = config;
     setSaving(true);
     setSaved(false);
     setConfigError(null);
     try {
-      await dockerService.engineConfigSave(distro, config);
-      useDockerEngineDraftStore.getState().setDraft(distro, {
-        text: config,
-        loaded: true,
-        dirty: false,
-      });
-      setSaved(true);
+      await dockerService.engineConfigSave(distro, savingConfig);
+      // The panel can be unmounted and remounted while this request is in flight. If the
+      // user edited the shared draft in the meantime, finishing the older save must not
+      // replace that newer text or mark it clean. The disk has the older version; the
+      // newer draft stays dirty so the user can save it explicitly.
+      const currentDraft = useDockerEngineDraftStore.getState().drafts[distro];
+      if (currentDraft?.text === savingConfig) {
+        useDockerEngineDraftStore.getState().setDraft(distro, {
+          text: savingConfig,
+          loaded: true,
+          dirty: false,
+        });
+        setSaved(true);
+      }
     } catch (raw) {
       setConfigError(normalizeDockerError(raw));
     } finally {

@@ -191,6 +191,47 @@ describe("DockerEnginePanel form view", () => {
     expect(dockerService.engineConfigGet).toHaveBeenCalledTimes(1);
     expect(dockerService.engineConfigGet).toHaveBeenCalledWith("Ubuntu");
   });
+
+  it("does not let an older save overwrite edits made while it was in flight", async () => {
+    let finishFirstSave: () => void = () => undefined;
+    vi.mocked(dockerService.engineConfigGet).mockResolvedValueOnce(
+      '{"data-root":"/var/lib/docker"}\n',
+    );
+    vi.mocked(dockerService.engineConfigSave)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishFirstSave = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+    const first = render(<DockerEnginePanel distro="Ubuntu" containers={[]} busy={false} />);
+
+    fireEvent.change(await editor(), {
+      target: { value: '{"data-root":"/srv/first-save"}' },
+    });
+    fireEvent.click(screen.getByTestId("docker-engine-config-save"));
+    await waitFor(() => expect(dockerService.engineConfigSave).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<DockerEnginePanel distro="Ubuntu" containers={[]} busy={false} />);
+    fireEvent.change(await editor(), {
+      target: { value: '{"data-root":"/srv/newer-edit"}' },
+    });
+
+    await act(async () => {
+      finishFirstSave();
+      await Promise.resolve();
+    });
+    expect(await editor()).toHaveValue('{"data-root":"/srv/newer-edit"}');
+
+    // The newer text is still what the next explicit save sends.
+    fireEvent.click(screen.getByTestId("docker-engine-config-save"));
+    await waitFor(() => expect(dockerService.engineConfigSave).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(dockerService.engineConfigSave).mock.calls[1][1]).toBe(
+      '{"data-root":"/srv/newer-edit"}',
+    );
+  });
 });
 
 describe("DockerEnginePanel disk usage", () => {
