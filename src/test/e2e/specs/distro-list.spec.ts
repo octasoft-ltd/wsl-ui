@@ -20,27 +20,40 @@ describe("Distribution List", () => {
   setupHooks.standard();
 
   describe("Initial Load", () => {
-    it("@smoke fits two complete rows of distributions above the status bar at the default size", async () => {
-      const layout = await browser.execute(async (selector) => {
+    it("@smoke fits two complete rows at 1280 × 720 and on a narrow desktop", async () => {
+      const layouts = await browser.execute(async (selector) => {
         await document.fonts.ready;
-        const cards = Array.from(document.querySelectorAll<HTMLElement>(selector)).slice(0, 6);
         const main = document.querySelector("main")!;
+        const shell = main.parentElement!;
         const footer = document.querySelector("footer")!;
-        const bottom = Math.min(main.getBoundingClientRect().bottom, footer.getBoundingClientRect().top);
-        return {
-          size: [innerWidth, innerHeight],
-          scroll: main.scrollTop,
-          rows: cards.map(card => card.offsetTop),
-          clipped: cards.filter(card => card.getBoundingClientRect().bottom > bottom ||
-            card.scrollWidth > card.clientWidth).map(card => card.querySelector("h3")!.textContent),
-        };
+        const cards = Array.from(main.querySelectorAll<HTMLElement>(selector)).slice(0, 6);
+        // Windows caps native windows on small desktops (1028px on hosted
+        // runners). Lay out the live dashboard at both widths without zoom.
+        const previous = shell.style.width;
+        try {
+          return [1280, 1024].map(width => {
+            shell.style.width = width + "px";
+            const bottom = Math.min(main.getBoundingClientRect().bottom, footer.getBoundingClientRect().top);
+            return {
+              size: [shell.clientWidth, shell.clientHeight],
+              scroll: main.scrollTop,
+              rows: cards.map(card => card.offsetTop),
+              clipped: cards.filter(card => card.getBoundingClientRect().bottom > bottom ||
+                card.scrollWidth > card.clientWidth).map(card => card.querySelector("h3")!.textContent),
+            };
+          });
+        } finally {
+          shell.style.width = previous;
+        }
       }, selectors.distroCard);
-      expect(layout.size).toEqual([1280, 720]);
-      expect(layout.scroll).toBe(0);
-      const [first, , , second] = layout.rows;
-      expect(second).toBeGreaterThan(first);
-      expect(layout.rows).toEqual([first, first, first, second, second, second]);
-      expect(layout.clipped).toEqual([]);
+      expect(layouts.map(layout => layout.size)).toEqual([[1280, 720], [1024, 720]]);
+      for (const { scroll, rows, clipped } of layouts) {
+        expect(scroll).toBe(0);
+        const [first, , , second] = rows;
+        expect(second).toBeGreaterThan(first);
+        expect(rows).toEqual([first, first, first, second, second, second]);
+        expect(clipped).toEqual([]);
+      }
     });
 
     it("@smoke shows Keep running help without moving the card or toggling the switch", async () => {
