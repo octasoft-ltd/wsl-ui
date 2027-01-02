@@ -26,6 +26,7 @@ import {
   waitForDialog,
   waitForDialogToDisappear,
   waitForDistroState,
+  waitForQuickActionsClosed,
   switchToMainWindow,
   switchToQuickActionsPopup,
   focusMainWindow,
@@ -195,20 +196,27 @@ async function observeMenuSession(): Promise<void> {
 }
 
 async function menuStillOpen(): Promise<boolean> {
-  const status = await browser.execute((key) => ({
-    session: localStorage.getItem(key),
-    focused: document.hasFocus(),
-  }), menuSessionKey);
-  if (status.session === "dismissed") return false;
-  if (!status.session || !status.focused) throw new Error("Quick Actions has no active, focused session");
-  return true;
+  // DOM focus can change before the native dismissal reaches the main WebView.
+  // Wait for a definite outcome instead of acting on that intermediate state.
+  const outcome = await browser.waitUntil(() => browser.execute((key) => {
+    const session = localStorage.getItem(key);
+    if (session === "dismissed") return "dismissed";
+    return session && document.hasFocus() ? "focused" : false;
+  }, menuSessionKey), {
+    timeout: 3000,
+    interval: 50,
+    timeoutMsg: "Quick Actions neither gained focus nor reported dismissal",
+  });
+  return outcome === "focused";
 }
 
 async function prepareMenu(distroName: string, manage: boolean): Promise<WebdriverIO.Element> {
   // Only reopen after a confirmed dismissal during setup. No menu command
   // executes here, so a rename, export or other action is never replayed.
   for (let attempt = 0; attempt < 2; attempt++) {
-    await switchToMainWindow();
+    // The close event can arrive before the native window is actually hidden.
+    if (attempt === 0) await switchToMainWindow();
+    else await waitForQuickActionsClosed(distroName);
     const card = await $(selectors.distroCardByName(distroName));
     await card.waitForDisplayed({ timeout: 5000 });
     const quickActionsButton = await card.$(selectors.quickActionsButton);
