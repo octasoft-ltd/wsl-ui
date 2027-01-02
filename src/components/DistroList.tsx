@@ -147,32 +147,32 @@ export function DistroList() {
 
   return (
     <div>
-      {/* Filter Bar - Two rows on mobile, one row on desktop */}
+      {/* Allow filters to wrap if the labels and IP address no longer fit together. */}
       <div className="sticky top-0 z-20 -mx-6 px-6 py-3 mb-1 bg-theme-bg-primary/95 backdrop-blur-sm border-b border-theme-border-primary/50">
-        <div className="relative">
-        {/* IP Address - Always top right */}
+        <div className="flex items-start gap-2">
+        {/* IP address */}
         {wslIp && (
           <button
             onClick={copyIpToClipboard}
             data-testid="wsl-ip-display"
-            className="absolute right-0 top-0 flex items-center gap-2 px-3 py-2 bg-theme-bg-secondary border border-theme-border-primary rounded-lg whitespace-nowrap hover:bg-theme-bg-hover transition-colors group z-10"
+            className="relative order-last flex shrink-0 items-center gap-1 px-2 py-2 lg:gap-2 lg:px-3 bg-theme-bg-secondary border border-theme-border-primary rounded-lg whitespace-nowrap hover:bg-theme-bg-hover transition-colors group z-10"
             title={t('card.ipTooltip')}
           >
             <span className="text-xs font-mono text-theme-text-muted">{t('common:label.ip')}</span>
             <span className="text-sm font-mono text-theme-accent-primary" data-testid="wsl-ip-value">{wslIp}</span>
             <CopyIcon size="sm" className={`text-theme-text-muted group-hover:text-theme-accent-primary transition-colors ${ipCopied ? 'text-theme-status-running' : ''}`} />
-            {ipCopied && <span className="text-[10px] text-theme-status-running" data-testid="ip-copied-indicator">{t('common:label.copied')}</span>}
+            {ipCopied && <span className="absolute inset-0 grid place-items-center rounded-lg bg-theme-bg-secondary text-xs text-theme-status-running" role="status" data-testid="ip-copied-indicator">{t('common:label.copied')}</span>}
           </button>
         )}
 
         {/* Filters */}
-        <div className={`flex items-center gap-2 flex-wrap ${wslIp ? 'pr-44 lg:pr-48' : ''}`}>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {/* Status Filters */}
           <div className="flex items-center gap-1 p-1 bg-theme-bg-tertiary/50 rounded-lg border border-theme-border-primary" data-testid="status-filter-group">
             <button
               onClick={() => setStatusFilter("all")}
               data-testid="status-filter-all"
-              className={`px-2 sm:px-3 py-1.5 text-xs font-medium rounded-md transition-all border ${
+              className={`px-2 lg:px-3 py-1.5 text-xs font-medium rounded-md transition-all border ${
                 statusFilter === "all"
                   ? "bg-theme-accent-primary/20 text-theme-accent-primary border-theme-accent-primary/30"
                   : "border-transparent text-theme-text-muted hover:text-theme-text-secondary hover:bg-theme-bg-hover"
@@ -208,15 +208,14 @@ export function DistroList() {
             </button>
           </div>
 
-          {/* Divider - hidden on very small screens */}
-          <div className="hidden sm:block w-px h-6 bg-theme-border-secondary" />
+          <div className="hidden lg:block w-px h-6 bg-theme-border-secondary" />
 
           {/* Source Filters */}
           <div className="flex items-center gap-1 p-1 bg-theme-bg-tertiary/50 rounded-lg border border-theme-border-primary" data-testid="source-filter-group">
             <button
               onClick={() => setSourceFilter("all")}
               data-testid="source-filter-all"
-              className={`px-2 sm:px-3 py-1.5 text-xs font-medium rounded-md transition-all border ${
+              className={`px-2 lg:px-3 py-1.5 text-xs font-medium rounded-md transition-all border ${
                 sourceFilter === "all"
                   ? "bg-theme-accent-primary/20 text-theme-accent-primary border-theme-accent-primary/30"
                   : "border-transparent text-theme-text-muted hover:text-theme-text-secondary hover:bg-theme-bg-hover"
@@ -252,8 +251,7 @@ export function DistroList() {
             })}
           </div>
 
-          {/* Divider - hidden on very small screens */}
-          <div className="hidden sm:block w-px h-6 bg-theme-border-secondary" />
+          <div className="hidden lg:block w-px h-6 bg-theme-border-secondary" />
 
           {/* WSL Version Toggle Buttons */}
           <div className="flex items-center gap-1 p-1 bg-theme-bg-tertiary/50 rounded-lg border border-theme-border-primary" data-testid="version-filter-group">

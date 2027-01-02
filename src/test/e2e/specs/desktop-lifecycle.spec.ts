@@ -10,6 +10,7 @@ import {
   clearMockErrors,
   selectors,
   setMockError,
+  switchToMainWindow,
   waitForAppReady,
   waitForDistroState,
   waitForSettingsSaved,
@@ -37,6 +38,8 @@ async function testSettingsFile(): Promise<string> {
 
 async function restartApp() {
   await browser.reloadSession();
+  // A replacement session can attach before the main WebView navigates.
+  await switchToMainWindow();
   await waitForAppReady();
   await testSettingsFile();
 }

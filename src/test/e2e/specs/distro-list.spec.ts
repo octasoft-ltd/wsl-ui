@@ -16,46 +16,53 @@ import {
   verifyDistroCardState,
 } from "../utils";
 
+async function resizeDashboard(width: number, height: number) {
+  await browser.execute(async (width, height) => {
+    // @ts-expect-error - Tauri global API is enabled in the desktop test app.
+    const { window: api, dpi } = window.__TAURI__;
+    await api.getCurrentWindow().setSize(new dpi.LogicalSize(width, height));
+  }, width, height);
+  await browser.waitUntil(() => browser.execute((width, height) =>
+    window.innerWidth === width && window.innerHeight === height, width, height), {
+    timeoutMsg: `Dashboard did not resize to ${width} × ${height}`,
+  });
+}
+
 describe("Distribution List", () => {
   setupHooks.standard();
 
   describe("Initial Load", () => {
-    // A small Windows desktop may cap the native window at 1028px. Exercise
-    // each layout on a fresh dashboard and wait for WebView2 to apply its width.
-    for (const width of [1280, 1024]) {
+    // Resize the native window so WebView2 applies the same media queries as a user resize.
+    for (const [width, columns] of [[1280, 3], [1024, 3], [800, 2]]) {
       it(`@smoke fits two complete rows at ${width} × 720`, async () => {
-        const shell = $("main").parentElement();
-        const previous = await shell.execute((element, width) => {
-          const oldWidth = element.style.width;
-          element.style.width = width + "px";
-          return oldWidth;
-        }, width);
+        const previous = await browser.execute(() => [window.innerWidth, window.innerHeight]);
         try {
-          await browser.waitUntil(async () => (await shell.getSize("width")) === width, {
-            timeoutMsg: `Dashboard did not resize to ${width}px`,
-          });
-          const layout = await browser.execute(async (selector) => {
+          await resizeDashboard(width, 720);
+          await $('[data-testid="wsl-ip-value"]').waitForDisplayed();
+          const layout = await browser.execute(async (selector, columns) => {
             await document.fonts.ready;
             const main = document.querySelector("main")!;
             const footer = document.querySelector("footer")!;
-            const cards = Array.from(main.querySelectorAll<HTMLElement>(selector)).slice(0, 6);
+            const cards = Array.from(main.querySelectorAll<HTMLElement>(selector)).slice(0, columns * 2);
             const bottom = Math.min(main.getBoundingClientRect().bottom, footer.getBoundingClientRect().top);
+            const ip = document.querySelector('[data-testid="wsl-ip-display"]')!.getBoundingClientRect();
+            const versions = document.querySelector('[data-testid="version-filter-group"]')!.getBoundingClientRect();
             return {
-              height: main.parentElement!.clientHeight,
               scroll: main.scrollTop,
               rows: cards.map(card => card.offsetTop),
+              separate: versions.right <= ip.left || versions.top >= ip.bottom,
               clipped: cards.filter(card => card.getBoundingClientRect().bottom > bottom ||
                 card.scrollWidth > card.clientWidth).map(card => card.querySelector("h3")!.textContent),
             };
-          }, selectors.distroCard);
-          expect(layout.height).toBe(720);
+          }, selectors.distroCard, columns);
           expect(layout.scroll).toBe(0);
-          const [first, , , second] = layout.rows;
+          const first = layout.rows[0], second = layout.rows[columns];
           expect(second).toBeGreaterThan(first);
-          expect(layout.rows).toEqual([first, first, first, second, second, second]);
+          expect(layout.rows).toEqual([...Array(columns).fill(first), ...Array(columns).fill(second)]);
+          expect(layout.separate).toBe(true);
           expect(layout.clipped).toEqual([]);
         } finally {
-          await shell.execute((element, previous) => { element.style.width = previous; }, previous);
+          await resizeDashboard(previous[0], previous[1]);
         }
       });
     }
