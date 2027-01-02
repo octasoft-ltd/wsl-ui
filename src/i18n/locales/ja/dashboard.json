@@ -29,6 +29,8 @@
     "keepAliveTooltip": "WSL UI を開いている間、このディストリビューション用の非表示 WSL セッションを保持します。停止するかアプリを終了すると解除されます",
     "openTerminal": "ターミナルを開く",
     "openRdp": "リモートデスクトップを開く",
+    "terminalShort": "ターミナル",
+    "rdpShort": "RDP",
     "quickActions": "クイックアクション",
     "deleteDistro": "ディストリビューションを削除",
     "ipTooltip": "クリックして IP アドレスをコピー"

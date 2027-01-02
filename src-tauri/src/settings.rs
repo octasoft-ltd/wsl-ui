@@ -18,6 +18,15 @@ pub struct PollingIntervals {
     pub distros: u64,
     pub resources: u64,
     pub health: u64,
+    /// Refresh cadence of the Docker window. `default` keeps settings files written
+    /// before this option existed loadable — a failed parse is answered with the
+    /// built-in defaults, which would silently reset every other preference too.
+    #[serde(default = "default_docker_interval")]
+    pub docker: u64,
+}
+
+fn default_docker_interval() -> u64 {
+    30_000
 }
 
 /// WSL command timeout configuration (in seconds)
@@ -937,6 +946,26 @@ fn merge_ini_settings(existing: &str, updates: &str, managed: &[(&str, &[&str])]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Settings written before the Docker interval existed must still load: a parse
+    /// failure is answered with the built-in defaults, which would reset every other
+    /// preference the user had set.
+    #[test]
+    fn polling_intervals_accept_a_file_without_the_docker_option() {
+        let parsed: PollingIntervals =
+            serde_json::from_str(r#"{"distros":1000,"resources":2000,"health":3000}"#)
+                .expect("older settings file should still deserialize");
+        assert_eq!(parsed.distros, 1000);
+        assert_eq!(parsed.docker, 30_000);
+    }
+
+    #[test]
+    fn embedded_default_settings_carry_the_docker_interval() {
+        let defaults: AppSettings = serde_json::from_str(DEFAULT_SETTINGS_JSON)
+            .expect("embedded default settings must parse");
+        assert_eq!(defaults.polling_intervals.docker, 30_000);
+        assert!(defaults.polling_enabled);
+    }
 
     #[test]
     fn only_a_missing_settings_file_is_initialized() {

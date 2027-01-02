@@ -46,6 +46,19 @@
     "communityCatalog": "社群目錄（LXC）",
     "communityCatalogText": "從 Linux Containers 映像伺服器瀏覽數百個發行版。"
   },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Docker 的連線方式",
+    "howItWorksText": "這不是網路連線,也沒有常駐用戶端或密碼認證。應用程式透過 wsl.exe 進入所選發行版,在該 Linux 內直接連線該發行版自己的 Docker 引擎本機 Unix socket(/var/run/docker.sock)。發行版中有 curl 時,快照直接走引擎 HTTP API,否則自動回退 docker CLI;即時 CPU/記憶體來自一條常駐 docker stats 串流;操作以參數陣列執行 docker start/stop/rm/…,不經過 shell 拼接。",
+    "requirementsTitle": "使用前提",
+    "requirementsText": "該發行版需安裝 Docker Engine(只有在它的 WSL 整合提供了該 socket 時,Docker Desktop 才算數)、dockerd 常駐程式正在執行,並且目前的 WSL 使用者對 socket 有讀寫權限——通常是將使用者加入 docker 群組。",
+    "noPasswordTitle": "不需要密碼",
+    "noPasswordText": "Docker 的本機存取控制靠 socket 檔案權限(root:docker,0660),不靠密碼。應用程式從不要求或儲存密碼,也從不執行 sudo。使用者不在 docker 群組時會提示權限不足並附上處理提示;常駐程式未啟動時會提示 daemon 不可用。首次啟動 dockerd 需要你自己完成,通常需要 sudo。",
+    "otherMachinesTitle": "換到別人的電腦上",
+    "otherMachinesText": "沒有任何寫死的機器資訊。任何裝了 WSL 2 且滿足上述條件的電腦都可直接用;沒有 curl 的精簡發行版只是走 CLI 路徑。rootless Docker 或自訂的 DOCKER_HOST、DOCKER_CONTEXT、Docker context 會自動回退到 docker CLI,保證應用程式和 docker 指令連到同一個引擎。",
+    "setupTitle": "一次性準備(Ubuntu 範例)",
+    "setupText": "在發行版內執行:"
+  },
   "backupRestore": {
     "title": "備份與還原",
     "export": "匯出",

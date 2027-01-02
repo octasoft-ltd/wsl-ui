@@ -103,6 +103,26 @@ export function TerminalWindowIcon(props: IconProps) {
   );
 }
 
+export function LogsIcon(props: IconProps) {
+  return (
+    <svg {...getSvgProps(props)}>
+      {/* Document with a folded corner and text lines — distinct from the terminal prompt */}
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.8}
+        d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z"
+      />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.8}
+        d="M14 3v5h5M8.5 13h7M8.5 17h5"
+      />
+    </svg>
+  );
+}
+
 export function FolderIcon(props: IconProps) {
   return (
     <svg {...getSvgProps(props)}>

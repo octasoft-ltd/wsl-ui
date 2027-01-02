@@ -130,5 +130,18 @@
     "reportIssue": "Segnala un problema",
     "octasoftWebsite": "Sito web Octasoft Ltd",
     "microsoftDocs": "Documentazione Microsoft WSL"
+  },
+  "docker": {
+    "title": "Docker",
+    "howItWorksTitle": "Come si accede a Docker",
+    "howItWorksText": "Non c'è connessione di rete, nessun client in background e nessuna password. L'app esegue comandi tramite wsl.exe all'interno della distribuzione selezionata e comunica con il Docker Engine proprio di quella distribuzione tramite il suo socket Unix locale (/var/run/docker.sock). Quando curl è disponibile, le istantanee leggono direttamente l'HTTP API dell'Engine e, in caso contrario, passano automaticamente alla CLI docker. CPU/memoria in tempo reale provengono da un unico flusso docker stats, e le azioni eseguono docker start/stop/rm/... con array di argomenti, mai una stringa di shell.",
+    "requirementsTitle": "Requisiti",
+    "requirementsText": "La distribuzione deve avere Docker Engine installato (Docker Desktop conta solo se la sua integrazione WSL fornisce il socket), il demone dockerd deve essere in esecuzione e il tuo utente WSL deve avere accesso in lettura/scrittura al socket — normalmente essendo membro del gruppo docker.",
+    "noPasswordTitle": "Nessuna password necessaria",
+    "noPasswordText": "Il controllo degli accessi locale di Docker sono i permessi del file del socket (root:docker, 0660), non una password. L'app non chiede mai né memorizza una password e non esegue mai sudo. Senza accesso al socket si ottiene un errore di permesso negato con un suggerimento; se il demone non è in esecuzione si ottiene un errore di demone non disponibile. Avviare dockerd per la prima volta spetta a te e di solito richiede sudo.",
+    "otherMachinesTitle": "Usarlo su un altro computer",
+    "otherMachinesText": "Nulla è legato a questa macchina. Qualsiasi PC con WSL 2 e una distribuzione che soddisfi i requisiti funziona subito; le distribuzioni minimali senza curl usano semplicemente il CLI path. Docker rootless o impostazioni personalizzate di DOCKER_HOST, DOCKER_CONTEXT o contesto Docker ripiegano automaticamente sulla CLI docker, quindi l'app raggiunge sempre lo stesso engine di docker stesso.",
+    "setupTitle": "Preparazione una tantum (esempio Ubuntu)",
+    "setupText": "Esegui all'interno della distribuzione:"
   }
 }

@@ -180,7 +180,9 @@
       "30seconds": "30 секунд",
       "1minute": "1 хвилина",
       "2minutes": "2 хвилини"
-    }
+    },
+    "docker": "Docker Window",
+    "dockerDesc": "How often the Docker window refreshes containers, images, volumes, networks and disk usage. It ticks three times faster while containers are running and much slower when the engine cannot be reached."
   },
   "timeouts": {
     "title": "Час очікування WSL",

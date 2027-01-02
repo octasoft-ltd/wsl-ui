@@ -29,6 +29,8 @@
     "keepAliveTooltip": "Utrzymuje ukrytą sesję WSL dla tej dystrybucji, dopóki WSL UI jest otwarte; zwalniane po jej zatrzymaniu lub zamknięciu aplikacji",
     "openTerminal": "Otwórz Terminal",
     "openRdp": "Otwórz Pulpit zdalny",
+    "terminalShort": "Terminal",
+    "rdpShort": "RDP",
     "quickActions": "Szybkie akcje",
     "deleteDistro": "Usuń dystrybucję",
     "ipTooltip": "Kliknij, aby skopiować adres IP"

@@ -8,7 +8,7 @@ use wsl_core::decode_wsl_output;
 use super::{CommandOutput, WslCommandExecutor};
 use crate::keepalive::{capture_epoch, running_guard, Epoch};
 use crate::settings::{get_executable_paths, get_timeout_config};
-use crate::utils::wsl_command;
+use crate::utils::{redact_argv_for_log, wsl_command};
 use crate::wsl::executor::supports_distribution_id;
 use crate::wsl::types::{WslError, WslPreflightStatus};
 
@@ -36,18 +36,9 @@ fn extract_wsl_version(output: &str) -> Option<String> {
     None
 }
 
-/// Redact secrets from a command argument before it is logged. Sudo custom
-/// actions are built as `echo <password> | sudo -S bash -c <cmd>`; the password
-/// must never reach the log (GH #150) — with Debug Logging enabled the log
-/// persists on disk and users attach it to bug reports.
-fn redact_secrets_for_log(arg: &str) -> String {
-    if let (Some(echo_pos), Some(sudo_pos)) = (arg.find("echo "), arg.find(" | sudo -S")) {
-        if echo_pos + "echo ".len() <= sudo_pos {
-            return format!("{}echo '***'{}", &arg[..echo_pos], &arg[sudo_pos..]);
-        }
-    }
-    arg.to_string()
-}
+/// Secret masking for the debug log lives in `crate::utils`
+/// (`redact_secrets_for_log`, `redact_argv_for_log`) so the Docker create path
+/// and the command logger cannot drift apart.
 
 fn with_distro_ip_fallback<F>(
     system_result: Result<CommandOutput, WslError>,
@@ -212,28 +203,109 @@ impl RealWslExecutor {
         let deadline = command_timeout(args, timeout);
         debug!(
             "Executing WSL command: {:?}",
-            args.iter().map(|a| redact_secrets_for_log(a)).collect::<Vec<_>>()
+            redact_argv_for_log(args)
         );
 
         let paths = get_executable_paths();
         let mut command = wsl_command(&paths.wsl);
         command.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
         let guard = observe.map(|(name, id, epoch)| running_guard(name, id, epoch)).transpose()?;
-        let mut child = command.spawn()
+        let child = command.spawn()
             .map_err(|e| {
                 error!("Failed to spawn WSL command: {}", e);
                 WslError::CommandFailed(e.to_string())
             })?;
-        // Drain stdout and stderr in background threads to prevent pipe buffer
-        // deadlock: if the child writes more than the OS pipe buffer (~4 KB) and
-        // the parent is not reading, the child blocks indefinitely and never exits.
-        let mut stdout_pipe = child.stdout.take();
-        let mut stderr_pipe = child.stderr.take();
         let child = std::sync::Arc::new(std::sync::Mutex::new(child));
         if let Some((name, _, epoch)) = observe {
             crate::keepalive::register_observer(name, epoch, &child)?;
         }
         drop(guard);
+
+        let (status, stdout, stderr) = Self::collect_child(child, deadline, timeout)?;
+
+        if let Some((name, _, epoch)) = observe {
+            crate::keepalive::check_observer(name, epoch)?;
+        }
+
+        if !status.success() {
+            debug!("WSL command returned non-zero: {}", stderr);
+        }
+
+        Ok(CommandOutput {
+            stdout,
+            stderr,
+            success: status.success(),
+        })
+    }
+
+    /// Same as `execute_with_timeout`, but the child's stdin is piped and fed
+    /// `input` on a helper thread (so a large payload cannot deadlock against
+    /// the stdout/stderr drains). The writer half is dropped afterwards, which
+    /// makes the child see EOF.
+    fn execute_with_stdin(
+        &self,
+        args: &[&str],
+        input: &[u8],
+        timeout: Duration,
+    ) -> Result<CommandOutput, WslError> {
+        let deadline = command_timeout(args, timeout);
+        debug!(
+            "Executing WSL command with stdin: {:?}",
+            redact_argv_for_log(args)
+        );
+
+        let paths = get_executable_paths();
+        let mut child = wsl_command(&paths.wsl)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                error!("Failed to spawn WSL command: {}", e);
+                WslError::CommandFailed(e.to_string())
+            })?;
+        if let Some(mut stdin) = child.stdin.take() {
+            if input.is_empty() {
+                // Closing the writer here is what gives the child EOF. A helper
+                // thread only matters for a payload large enough to fill the pipe
+                // buffer while the output drains, and `exec_program_with_stdin` is
+                // most often called with no input at all.
+                drop(stdin);
+            } else {
+                let data = input.to_vec();
+                std::thread::spawn(move || {
+                    use std::io::Write;
+                    let _ = stdin.write_all(&data);
+                    let _ = stdin.flush();
+                });
+            }
+        }
+        let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+        let (status, stdout, stderr) = Self::collect_child(child, deadline, timeout)?;
+        if !status.success() {
+            debug!("WSL command returned non-zero: {}", stderr);
+        }
+        Ok(CommandOutput {
+            stdout,
+            stderr,
+            success: status.success(),
+        })
+    }
+
+    /// Drain both pipes on helper threads and wait for the child, killing it
+    /// when the deadline passes. Shared by every spawn path so the pipe-drain
+    /// and timeout rules stay in one place.
+    fn collect_child(
+        child: std::sync::Arc<std::sync::Mutex<std::process::Child>>,
+        deadline: Option<Duration>,
+        timeout: Duration,
+    ) -> Result<(std::process::ExitStatus, String, String), WslError> {
+        // Drain stdout and stderr in background threads to prevent pipe buffer
+        // deadlock: if the child writes more than the OS pipe buffer (~4 KB) and
+        // the parent is not reading, the child blocks indefinitely and never exits.
+        let mut stdout_pipe = child.lock().unwrap_or_else(|e| e.into_inner()).stdout.take();
+        let mut stderr_pipe = child.lock().unwrap_or_else(|e| e.into_inner()).stderr.take();
 
         let stdout_thread = std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -284,23 +356,7 @@ impl RealWslExecutor {
 
         let stdout_bytes = stdout_thread.join().unwrap_or_default();
         let stderr_bytes = stderr_thread.join().unwrap_or_default();
-
-        if let Some((name, _, epoch)) = observe {
-            crate::keepalive::check_observer(name, epoch)?;
-        }
-
-        let stdout = decode_wsl_output(&stdout_bytes);
-        let stderr = decode_wsl_output(&stderr_bytes);
-
-        if !status.success() {
-            debug!("WSL command returned non-zero: {}", stderr);
-        }
-
-        Ok(CommandOutput {
-            stdout,
-            stderr,
-            success: status.success(),
-        })
+        Ok((status, decode_wsl_output(&stdout_bytes), decode_wsl_output(&stderr_bytes)))
     }
 
     /// Execute a long-running command (like install, export) with extended timeout
@@ -576,6 +632,62 @@ impl WslCommandExecutor for RealWslExecutor {
         }
     }
 
+    fn exec_program(
+        &self,
+        distro: &str,
+        id: Option<&str>,
+        program: &str,
+        args: &[&str],
+    ) -> Result<CommandOutput, WslError> {
+        // `-e` / `--exec` skips the distro's default shell. Note that `--` does
+        // NOT: `wsl -d X -- echo 'A;B'` runs `echo` through bash and splits on
+        // the semicolon. Every argument is passed as its own argv element.
+        // execute() applies the configured default timeout.
+        match id.filter(|_| supports_distribution_id()) {
+            Some(guid) => {
+                let mut argv: Vec<&str> = vec!["--distribution-id", guid, "--exec", program];
+                argv.extend_from_slice(args);
+                self.execute(&argv)
+            }
+            None => {
+                let mut argv: Vec<&str> = vec!["-d", distro, "--exec", program];
+                argv.extend_from_slice(args);
+                self.execute(&argv)
+            }
+        }
+    }
+
+    fn exec_program_with_stdin(
+        &self,
+        distro: &str,
+        id: Option<&str>,
+        program: &str,
+        args: &[&str],
+        stdin: &[u8],
+        as_root: bool,
+        timeout_secs: u64,
+    ) -> Result<CommandOutput, WslError> {
+        let mut argv: Vec<&str> = Vec::with_capacity(args.len() + 8);
+        match id.filter(|_| supports_distribution_id()) {
+            Some(guid) => {
+                argv.push("--distribution-id");
+                argv.push(guid);
+            }
+            None => {
+                argv.push("-d");
+                argv.push(distro);
+            }
+        }
+        if as_root {
+            argv.push("-u");
+            argv.push("root");
+        }
+        argv.push("--exec");
+        argv.push(program);
+        argv.extend_from_slice(args);
+        self.execute_with_stdin(&argv, stdin, Duration::from_secs(timeout_secs))
+    }
+
     fn exec_with_timeout(&self, distro: &str, id: Option<&str>, command: &str, timeout_secs: u64) -> Result<CommandOutput, WslError> {
         let timeout = Duration::from_secs(timeout_secs);
         // Use --distribution-id if available and supported for more reliable identification
@@ -763,9 +875,10 @@ mod tests {
     }
 
     use super::{
-        classify_preflight_command_failure, redact_secrets_for_log, with_distro_ip_fallback,
+        classify_preflight_command_failure, with_distro_ip_fallback,
         CommandOutput,
     };
+    use crate::utils::redact_secrets_for_log;
     use crate::wsl::types::{WslError, WslPreflightStatus};
 
     #[test]
