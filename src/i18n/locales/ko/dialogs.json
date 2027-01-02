@@ -240,6 +240,7 @@
     "wholeDisk": "전체 디스크",
     "mountNameLabel": "마운트 이름(선택 사항)",
     "mountPointHint": "마운트 지점: /mnt/wsl/{{name}}",
+    "mountPointAutomaticHint": "/mnt/wsl/ 아래에 고유한 마운트 이름을 사용하려면 비워 두세요.",
     "filesystemLabel": "파일 시스템 유형",
     "advancedOptions": "고급 옵션",
     "mountOptionsLabel": "마운트 옵션",

@@ -303,7 +303,9 @@ pub fn get_distribution_disk_size(name: &str) -> Result<u64, WslError> {
 /// Get the actual OS info from inside the distribution
 /// If `id` is provided, uses `--distribution-id` for more reliable identification
 pub fn get_distribution_os_info(name: &str, id: Option<&str>) -> Result<String, WslError> {
-    let output = wsl_executor().exec(name, id, "cat /etc/os-release")?;
+    let output = wsl_executor().exec_if_running(
+        name, id, "cat /etc/os-release", crate::settings::get_timeout_config().default_secs,
+    )?;
 
     if !output.success {
         return Ok("Linux".to_string());

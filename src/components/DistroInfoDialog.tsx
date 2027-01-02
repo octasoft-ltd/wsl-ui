@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type { Distribution } from "../types/distribution";
 import {
   formatBytes,
@@ -52,7 +53,7 @@ function stripExtendedPathPrefix(path: string): string {
 }
 
 /** Get the source reference display based on install source type */
-function getSourceReference(distro: Distribution, t: (key: string, options?: Record<string, string>) => string): string | null {
+function getSourceReference(distro: Distribution, t: TFunction<"dialogs">): string | null {
   const metadata = distro.metadata;
   if (!metadata) return null;
 
@@ -72,7 +73,7 @@ function getSourceReference(distro: Distribution, t: (key: string, options?: Rec
 }
 
 /** Get a label for the source reference based on install source type */
-function getSourceReferenceLabel(source: string, t: (key: string) => string): string {
+function getSourceReferenceLabel(source: string, t: TFunction<"dialogs">): string {
   switch (source) {
     case "container":
       return t('distroInfo.image');

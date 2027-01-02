@@ -471,12 +471,12 @@ export function QuickActionsMenu({ distro, disabled }: QuickActionsMenuProps) {
       {showOutputDialog && (
         <Portal>
           <div className="fixed inset-0 bg-theme-bg-primary/90 backdrop-blur-sm flex items-center justify-center z-[100] p-4" role="dialog" aria-modal="true">
-            <div className="relative bg-theme-bg-secondary border border-theme-border-secondary rounded-xl shadow-2xl shadow-black/70 max-w-2xl w-full max-h-[80vh] overflow-hidden animate-fade-slide-in">
+            <div className="relative flex flex-col bg-theme-bg-secondary border border-theme-border-secondary rounded-xl shadow-2xl shadow-black/70 max-w-2xl w-full max-h-[80vh] overflow-hidden animate-fade-slide-in">
               {/* Top accent line */}
               <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-theme-accent-primary/50 to-transparent" />
 
-              <div className="flex items-center justify-between px-5 py-4 border-b border-theme-border-primary">
-                <h3 className="font-semibold text-theme-text-primary">{showOutputDialog.title} {t('outputDialog.titleSuffix')}</h3>
+              <div className="flex shrink-0 items-center justify-between gap-2 px-5 py-4 border-b border-theme-border-primary">
+                <h3 className="min-w-0 truncate font-semibold text-theme-text-primary" title={showOutputDialog.title}>{showOutputDialog.title} {t('outputDialog.titleSuffix')}</h3>
                 <IconButton
                   icon={<CloseIcon size="md" />}
                   label={t('common:button.close')}
@@ -484,7 +484,7 @@ export function QuickActionsMenu({ distro, disabled }: QuickActionsMenuProps) {
                   onClick={() => setShowOutputDialog(null)}
                 />
               </div>
-              <div className="p-5 overflow-auto max-h-96">
+              <div className="min-h-0 p-5 overflow-auto max-h-96" tabIndex={0}>
                 {showOutputDialog.output && (
                   <pre className="text-sm text-theme-text-secondary font-mono whitespace-pre-wrap">{showOutputDialog.output}</pre>
                 )}

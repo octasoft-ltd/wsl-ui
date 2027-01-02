@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { usePollingStore } from "../store/pollingStore";
 import { useHealthStore } from "../store/healthStore";
@@ -13,53 +13,43 @@ import { logger } from "../utils/logger";
  * Should be called once at the app root level (App.tsx).
  *
  * Features:
- * - Starts polling on mount
+ * - Starts polling once the app is focused and WSL is ready
  * - Pauses when window loses focus (minimized to tray, etc.)
  * - Resumes when window gains focus
  * - Syncs polling intervals from settings
  * - Fetches WSL version once on mount
  */
 export function usePolling() {
-  const hasStarted = useRef(false);
-
-  // Get stable function references from stores (these don't change)
-  const start = usePollingStore((state) => state.start);
-  const stop = usePollingStore((state) => state.stop);
-  const pause = usePollingStore((state) => state.pause);
-  const resume = usePollingStore((state) => state.resume);
+  const [focused, setFocused] = useState(false);
   const fetchVersion = useHealthStore((state) => state.fetchVersion);
-
-  // Get settings - only subscribe to what we need
   const pollingIntervals = useSettingsStore((state) => state.settings.pollingIntervals);
   const pollingEnabled = useSettingsStore((state) => state.settings.pollingEnabled);
-  const isRunning = usePollingStore((state) => state.isRunning);
-
-  // Get preflight status
   const wslReady = usePreflightStore((state) => state.isReady);
-
-  // Get compacting status - pause polling during disk operations
   const compactingDistro = useDistroStore((state) => state.compactingDistro);
 
-  // Get config pending polling functions
-  const startConfigPendingPolling = useConfigPendingStore((state) => state.startPolling);
-  const stopConfigPendingPolling = useConfigPendingStore((state) => state.stopPolling);
-
-  // Start polling on mount (polling itself checks preflight before each poll)
+  // Both polling loops obey the same gates. Finishing compaction in the tray
+  // must not resume background work until the user returns.
+  const enabled = pollingEnabled && wslReady;
+  const active = focused && !compactingDistro;
   useEffect(() => {
-    if (!hasStarted.current) {
-      hasStarted.current = true;
-      logger.info("Initializing polling from usePolling hook", "usePolling");
-      start();
-      // Also start config pending polling (longer interval, independent of main polling)
-      startConfigPendingPolling();
+    const manager = usePollingStore.getState();
+    if (!enabled) {
+      if (manager.isRunning) manager.stop();
+      return;
     }
+    if (!active) {
+      manager.pause();
+      return;
+    }
+    if (manager.isRunning) manager.resume();
+    else manager.start();
 
-    return () => {
-      stop();
-      stopConfigPendingPolling();
-      hasStarted.current = false;
-    };
-  }, [start, stop, startConfigPendingPolling, stopConfigPendingPolling]);
+    const pending = useConfigPendingStore.getState();
+    pending.startPolling();
+    return pending.stopPolling;
+  }, [enabled, active]);
+
+  useEffect(() => () => usePollingStore.getState().stop(), []);
 
   // Fetch version info once when WSL becomes ready
   const versionFetched = useRef(false);
@@ -71,76 +61,41 @@ export function usePolling() {
     }
   }, [wslReady, fetchVersion]);
 
-  // Pause polling during disk operations (compact, etc.)
-  const wasCompacting = useRef(false);
   useEffect(() => {
-    if (compactingDistro) {
-      logger.debug(`Pausing polling during compact of ${compactingDistro}`, "usePolling");
-      wasCompacting.current = true;
-      pause();
-    } else if (wasCompacting.current) {
-      // Resume polling when compact finishes
-      wasCompacting.current = false;
-      logger.debug("Compact finished, resuming polling", "usePolling");
-      resume();
-    }
-  }, [compactingDistro, pause, resume]);
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    let receivedEvent = false;
 
-  // Handle window focus changes (Tauri window API)
-  // Note: We check compactingDistro from the store directly to avoid stale closure issues
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-
-    const setupFocusListener = async () => {
+    async function observeFocus() {
       try {
         const appWindow = getCurrentWindow();
-        unlisten = await appWindow.onFocusChanged(({ payload: focused }) => {
-          // Check current compacting state from store (not from closure)
-          const isCompacting = useDistroStore.getState().compactingDistro !== null;
-
-          if (focused) {
-            if (isCompacting) {
-              logger.debug("Window focused but compact in progress, staying paused", "usePolling");
-            } else {
-              logger.debug("Window focused, resuming polls", "usePolling");
-              resume();
-            }
-          } else {
-            logger.debug("Window unfocused, pausing polls", "usePolling");
-            pause();
-          }
+        const remove = await appWindow.onFocusChanged(({ payload }) => {
+          receivedEvent = true;
+          if (!disposed) setFocused(payload);
         });
-      } catch (error) {
-        // Fallback to Page Visibility API if Tauri API not available (e.g., in browser dev mode)
-        logger.debug("Tauri window API not available, using Page Visibility API", "usePolling");
-
-        const handleVisibilityChange = () => {
-          const isCompacting = useDistroStore.getState().compactingDistro !== null;
-
-          if (document.hidden) {
-            logger.debug("App hidden, pausing polls", "usePolling");
-            pause();
-          } else if (isCompacting) {
-            logger.debug("App visible but compact in progress, staying paused", "usePolling");
-          } else {
-            logger.debug("App visible, resuming polls", "usePolling");
-            resume();
-          }
-        };
-
-        document.addEventListener("visibilitychange", handleVisibilityChange);
-        unlisten = () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+        if (disposed) {
+          remove();
+          return;
+        }
+        unlisten = remove;
+        // A focus event during the query is newer than its snapshot.
+        const initial = await appWindow.isFocused().catch(() => !document.hidden);
+        if (!disposed && !receivedEvent) setFocused(initial);
+      } catch {
+        if (disposed) return;
+        unlisten?.();
+        const syncVisibility = () => setFocused(!document.hidden);
+        document.addEventListener("visibilitychange", syncVisibility);
+        unlisten = () => document.removeEventListener("visibilitychange", syncVisibility);
+        syncVisibility();
       }
-    };
-
-    setupFocusListener();
-
+    }
+    void observeFocus();
     return () => {
-      if (unlisten) {
-        unlisten();
-      }
+      disposed = true;
+      unlisten?.();
     };
-  }, [pause, resume]);
+  }, []);
 
   // Sync settings with polling intervals (only on settings change, not on every render)
   const intervalsRef = useRef(pollingIntervals);
@@ -168,14 +123,4 @@ export function usePolling() {
       updateInterval("health", pollingIntervals.health);
     }
   }, [pollingIntervals]);
-
-  // Handle global polling enable/disable from settings
-  useEffect(() => {
-    const { setGlobalEnabled } = usePollingStore.getState();
-    if (pollingEnabled && !isRunning) {
-      setGlobalEnabled(true);
-    } else if (!pollingEnabled && isRunning) {
-      setGlobalEnabled(false);
-    }
-  }, [pollingEnabled, isRunning]);
 }

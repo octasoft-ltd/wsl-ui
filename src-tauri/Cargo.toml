@@ -20,21 +20,22 @@ tauri-plugin-single-instance = "2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-jsonc-parser = "0.34"
+jsonc-parser = "0.35"
 thiserror = "2"
 lazy_static = "1.5"
-chrono = "0.4"
+time = { version = "0.3.55", features = ["formatting", "parsing"] }
 regex = "1"
 shell-escape = "0.1"
 configparser = "3"
 reqwest = { version = "0.13", features = ["stream", "blocking", "json"] }
-tokio = { version = "1", features = ["fs"] }
+tokio = { version = "1", features = ["fs", "process", "sync", "time"] }
 futures-util = "0.3"
 sha2 = "0.11"
 hex = "0.4"
 flate2 = "1.0"
 ruzstd = "0.9"
 tar = "0.4"
+tempfile = "3"
 
 # Local crates
 wsl-core = { path = "../crates/wsl-core" }
@@ -42,6 +43,7 @@ wsl-core = { path = "../crates/wsl-core" }
 # Windows-specific dependencies
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 wiremock = "0.6"

@@ -32,7 +32,7 @@ const FILES = [
   'statusbar.json',
 ];
 
-const NON_EN_LOCALES = ['ar', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'tr', 'zh-CN', 'zh-TW'];
+const { NON_EN_LOCALES, schemaForLocale } = require('./i18n-schema.cjs');
 
 const MAX_ISSUES_TO_SHOW = 20;
 
@@ -80,7 +80,8 @@ const TECHNICAL_TERMS = new Set([
   'WSL', 'WSL 1', 'WSL 2', 'WSLg', 'WSL UI', 'WSL Global', 'WSL GitHub',
   'VHDX', 'VHD', 'ext4', 'ext3', 'NTFS', 'Btrfs', 'XFS', 'FAT32', 'exFAT',
   'NTFS (Windows)',
-  'Docker', 'Podman',
+  'Docker', 'Podman', 'virtioproxy', 'NVIDIA Container Toolkit',
+  'DirectX GPU (DXCore)', 'NVIDIA CUDA (WSL2)',
   'IP', 'CPU', 'GPU', 'DNS', 'NAT', 'UNC', 'GUI', 'VM', 'OCI', 'UAC',
   'GB', 'TB', 'MB', 'KB', 'SSH', 'HTTP', 'HTTPS', 'URL', 'API', 'CLI', 'IDE',
   'DXCore', 'MSRDC', 'Direct3D', 'systemd', 'dmesg', 'fstab', 'fstrim', 'sudo', 'xrdp',
@@ -299,7 +300,7 @@ for (const locale of NON_EN_LOCALES) {
     if (!lo) continue;
 
     const localePaths = new Set(collectKeyPaths(lo));
-    const englishPaths = enKeys[file] || new Set();
+    const englishPaths = new Set(collectKeyPaths(schemaForLocale(enData[file] || {}, locale)));
 
     for (const p of englishPaths) {
       if (!localePaths.has(p)) {
@@ -341,8 +342,9 @@ for (const locale of NON_EN_LOCALES) {
     const lo = readJsonSafe(lfp);
     if (!lo) continue;
 
-    for (const kp of (enKeys[file] || new Set())) {
-      const ev = enValues[file][kp];
+    const schema = schemaForLocale(enData[file] || {}, locale);
+    for (const kp of collectKeyPaths(schema)) {
+      const ev = getNestedValue(schema, kp);
       const lv = getNestedValue(lo, kp);
       if (typeof ev !== 'string' || typeof lv !== 'string') continue;
 

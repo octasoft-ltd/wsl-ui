@@ -18,6 +18,8 @@
     "user": "Establecer usuario predeterminado...",
     "rename": "Renombrar...",
     "sparse": "Modo disperso",
+    "sparseEnable": "Activar el modo disperso",
+    "sparseDisable": "Desactivar el modo disperso",
     "version": "Establecer versión de WSL"
   },
   "customActions": {
@@ -47,6 +49,7 @@
     "all": "Todas las distribuciones",
     "pattern": "Patrón: {{pattern}}",
     "count_one": "{{count}} distribución",
+    "count_many": "{{count}} distribuciones",
     "count_other": "{{count}} distribuciones"
   },
   "sparseChanged": "Modo disperso cambiado",
@@ -75,10 +78,10 @@
     "runOnStartup": "Ejecutar al inicio",
     "runOnStartupDesc": "Ejecutar cuando una distribución coincidente se inicia",
     "confirmBeforeRun": "Confirmar antes de ejecutar",
-    "runInTerminal": "Ejecutar en terminal",
-    "runInTerminalDesc": "Ejecutar el comando en una ventana de terminal visible",
     "showOutput": "Mostrar salida",
     "showOutputDesc": "Mostrar la salida del comando en un diálogo",
+    "runInTerminal": "Ejecutar en terminal",
+    "runInTerminalDesc": "Ejecutar el comando en una ventana de terminal visible",
     "target": "Distribuciones objetivo",
     "targetAll": "Todas las distribuciones",
     "targetSpecific": "Distribuciones específicas",

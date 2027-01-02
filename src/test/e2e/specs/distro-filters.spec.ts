@@ -15,6 +15,7 @@ import { setupHooks, isElementDisplayed } from "../base";
 import {
   selectors,
   getDistroCardCount,
+  waitForDistroCardsToSettle,
   mockDistributions,
   mockDataHelpers,
 } from "../utils";
@@ -30,6 +31,7 @@ async function waitForFilterApplied(expectedCount: number): Promise<void> {
     },
     { timeout: 5000, timeoutMsg: `Expected ${expectedCount} cards after filter` }
   );
+  await waitForDistroCardsToSettle();
 }
 
 /**

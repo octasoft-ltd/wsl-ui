@@ -50,10 +50,10 @@ Check only criteria that apply to the change. Record an exception, its impact, a
 Complete this section before running an E2E spec that uses Tauri/WebDriver.
 
 - [ ] The debug application was rebuilt after the latest code and capability changes.
-- [ ] Any prior test driver processes were stopped:
+- [ ] Check that ports 4444 and 4445 are available. Stop only confirmed stale test sessions.
   ```powershell
-  Get-Process -Name tauri-driver, msedgedriver -ErrorAction SilentlyContinue |
-    Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-NetTCPConnection -LocalPort 4444,4445 -State Listen -ErrorAction SilentlyContinue |
+    Select-Object LocalAddress, LocalPort, OwningProcess
   ```
 - [ ] No stale application instance will conflict with the test run.
 - [ ] The selected test command receives the spec path correctly:
@@ -116,6 +116,8 @@ Apply this section to changes involving `QuickActionsMenu`, `QuickActionsPopup`,
   ```
 
 ## 5. Regression review
+
+- [ ] For polling, tray or status indicator changes, repeat the [Windows desktop measurements](DESKTOP-PERFORMANCE.md) and compare the same scenarios.
 
 - [ ] Existing user flows affected by the change were exercised manually or by automated tests.
 - [ ] No console errors, unhandled promise rejections, or React warnings appear during the relevant test run.

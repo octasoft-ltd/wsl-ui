@@ -112,17 +112,24 @@ describe('DistroList', () => {
       expect(screen.getByText('Arch')).toBeInTheDocument();
     });
 
-    it('uses distribution name as key', () => {
-      vi.mocked(useDistroStore).mockReturnValue({
-        distributions: mockDistributions,
+    it('preserves cards on ordinary refreshes and remounts them on rename or replacement', () => {
+      const display = (name: string, id: string) => vi.mocked(useDistroStore).mockReturnValue({
+        distributions: [{ ...mockDistributions[0], name, id }],
         isLoading: false,
-      } as any);
-
-      const { container } = render(<DistroList />);
-      
-      // Should render in a grid container
-      const grid = container.querySelector('.grid');
-      expect(grid).toBeInTheDocument();
+      } as ReturnType<typeof useDistroStore.getState>);
+      display('Ubuntu', 'original');
+      const { rerender } = render(<DistroList />);
+      const original = screen.getByTestId('distro-card');
+      display('Ubuntu', 'original');
+      rerender(<DistroList />);
+      expect(screen.getByTestId('distro-card')).toBe(original);
+      display('Ubuntu', 'replacement');
+      rerender(<DistroList />);
+      const replacement = screen.getByTestId('distro-card');
+      expect(replacement).not.toBe(original);
+      display('Work', 'replacement');
+      rerender(<DistroList />);
+      expect(screen.getByTestId('distro-card')).not.toBe(replacement);
     });
 
     it('applies responsive grid layout', () => {

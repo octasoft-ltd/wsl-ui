@@ -17,7 +17,7 @@ const FILES = [
   'statusbar.json',
 ];
 
-const NON_EN_LOCALES = ['ar', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'tr', 'zh-CN', 'zh-TW'];
+const { NON_EN_LOCALES, schemaForLocale } = require('./i18n-schema.cjs');
 
 /** Collect all leaf key paths from a nested object. */
 function collectKeyPaths(obj, prefix = '') {
@@ -61,39 +61,36 @@ let totalIssues = 0;
 // -- Part 1: Key count comparison --
 console.log('--- 1. Key Count Comparison (per file) ---\n');
 
-const enKeyCounts = {};  // file -> count
-for (const file of FILES) {
+function expectedSchema(file, locale) {
   const enObj = JSON.parse(fs.readFileSync(path.join(EN_DIR, file), 'utf-8'));
-  enKeyCounts[file] = collectKeyPaths(enObj).length;
+  return schemaForLocale(enObj, locale);
 }
 
 let keyCountIssues = 0;
 for (const locale of NON_EN_LOCALES) {
   const mismatches = [];
   let localeTotalKeys = 0;
-  let enTotalKeys = 0;
 
   for (const file of FILES) {
+    const expected = collectKeyPaths(expectedSchema(file, locale)).length;
     const localeFilePath = path.join(LOCALES_DIR, locale, file);
     if (!fs.existsSync(localeFilePath)) {
-      mismatches.push(`  ${file}: MISSING (en has ${enKeyCounts[file]} keys)`);
+      mismatches.push(`  ${file}: MISSING (expected ${expected} keys)`);
       keyCountIssues++;
-      enTotalKeys += enKeyCounts[file];
       continue;
     }
     const localeObj = JSON.parse(fs.readFileSync(localeFilePath, 'utf-8'));
     const localeCount = collectKeyPaths(localeObj).length;
     localeTotalKeys += localeCount;
-    enTotalKeys += enKeyCounts[file];
 
-    if (localeCount !== enKeyCounts[file]) {
-      mismatches.push(`  ${file}: en=${enKeyCounts[file]}, ${locale}=${localeCount} (diff: ${localeCount - enKeyCounts[file]})`);
+    if (localeCount !== expected) {
+      mismatches.push(`  ${file}: expected=${expected}, ${locale}=${localeCount} (diff: ${localeCount - expected})`);
       keyCountIssues++;
     }
   }
 
   if (mismatches.length === 0) {
-    console.log(`  ${locale}: OK (${localeTotalKeys} keys match en)`);
+    console.log(`  ${locale}: OK (${localeTotalKeys} keys including plural forms)`);
   } else {
     console.log(`  ${locale}: MISMATCH`);
     for (const m of mismatches) console.log(`    ${m}`);
@@ -114,7 +111,7 @@ for (const locale of NON_EN_LOCALES) {
   const localeExtra = [];
 
   for (const file of FILES) {
-    const enObj = JSON.parse(fs.readFileSync(path.join(EN_DIR, file), 'utf-8'));
+    const enObj = expectedSchema(file, locale);
     const localeFilePath = path.join(LOCALES_DIR, locale, file);
     if (!fs.existsSync(localeFilePath)) continue;
 
@@ -163,7 +160,7 @@ for (const locale of NON_EN_LOCALES) {
   const localeVarIssues = [];
 
   for (const file of FILES) {
-    const enObj = JSON.parse(fs.readFileSync(path.join(EN_DIR, file), 'utf-8'));
+    const enObj = expectedSchema(file, locale);
     const localeFilePath = path.join(LOCALES_DIR, locale, file);
     if (!fs.existsSync(localeFilePath)) continue;
 

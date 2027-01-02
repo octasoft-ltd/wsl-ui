@@ -169,7 +169,7 @@ export function StatusBar() {
           >
             <div className={`w-2.5 h-2.5 rounded-full ${
               isBackedOff
-                ? "bg-theme-status-warning animate-pulse shadow-[0_0_8px_rgba(var(--status-warning-rgb),1)]"
+                ? "bg-theme-status-warning shadow-[0_0_8px_rgba(var(--status-warning-rgb),1)]"
                 : !wslReady && preflightStatus
                   ? `${healthColors.unhealthy} ${healthGlowColors.unhealthy}`
                   : health
@@ -302,7 +302,7 @@ export function StatusBar() {
             </div>
           ) : runningCount > 0 ? (
             <div className="flex items-center gap-2">
-              <div className="w-2 h-2 shrink-0 rounded-full bg-theme-status-running shadow-[0_0_8px_rgba(var(--status-running-rgb),1)] animate-pulse" />
+              <div className="w-2 h-2 shrink-0 rounded-full bg-theme-status-running shadow-[0_0_8px_rgba(var(--status-running-rgb),1)]" />
               <span className="data-value text-xs text-theme-status-running">{t('common:status.operational')}</span>
             </div>
           ) : (

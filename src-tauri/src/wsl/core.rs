@@ -11,6 +11,7 @@ use wsl_core::parse_wsl_list_output;
 
 use super::executor::{resource_monitor, wsl_executor};
 use super::types::{CompactResult, Distribution, DistroState, WslError, MountedDisk, MountDiskOptions, PhysicalDisk, WSL_REGISTRY_PATH};
+use crate::keepalive;
 use crate::metadata;
 
 /// Parse bytes trimmed from fstrim output
@@ -115,7 +116,7 @@ fn list_transitioning_distribution_names() -> Result<Vec<String>, WslError> {
     Ok(find_transitioning_names(&all, &registered))
 }
 
-fn distribution_is_running(name: &str) -> Result<bool, WslError> {
+pub(crate) fn distribution_is_running(name: &str) -> Result<bool, WslError> {
     Ok(list_running_distribution_names()?
         .iter()
         .any(|running| running.eq_ignore_ascii_case(name)))
@@ -246,10 +247,14 @@ pub fn list_distributions() -> Result<Vec<Distribution>, WslError> {
 /// If `id` is provided, uses `--distribution-id` for more reliable identification
 pub fn start_distribution(name: &str, id: Option<&str>) -> Result<(), WslError> {
     info!("Starting distribution '{}'", name);
+    let epoch = keepalive::capture_epoch(name);
 
     let output = wsl_executor().start(name, id)?;
 
     if output.success {
+        if let Err(e) = keepalive::keep_alive(name, id, epoch) {
+            warn!("Failed to keep distribution '{}' running: {}", name, e);
+        }
         info!("Distribution '{}' started successfully", name);
         return Ok(());
     }
@@ -265,6 +270,11 @@ pub fn start_distribution(name: &str, id: Option<&str>) -> Result<(), WslError> 
 /// Stop/terminate a specific WSL distribution with timeout
 pub fn stop_distribution(name: &str) -> Result<(), WslError> {
     info!("Stopping distribution '{}'", name);
+    // Serialize with keep-alive creation for the whole stop, and bump the
+    // epoch again afterwards so a reconcile that read state during termination
+    // cannot attach a session.
+    let _lifecycle = keepalive::lock_lifecycle();
+    keepalive::release(name);
 
     let output = wsl_executor().terminate(name)?;
 
@@ -275,6 +285,7 @@ pub fn stop_distribution(name: &str) -> Result<(), WslError> {
 
     debug!("Verifying distribution '{}' has stopped", name);
     wait_for_stopped(Some(name), std::time::Duration::from_secs(30))?;
+    keepalive::release(name);
     info!("Distribution '{}' stopped successfully", name);
     Ok(())
 }
@@ -282,6 +293,8 @@ pub fn stop_distribution(name: &str) -> Result<(), WslError> {
 /// Force stop all WSL distributions (nuclear option)
 pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
     info!("Force stopping distribution '{}' (will shutdown all WSL)", name);
+    let _lifecycle = keepalive::lock_lifecycle();
+    keepalive::release_all();
 
     let output = wsl_executor().shutdown()?;
 
@@ -292,32 +305,48 @@ pub fn force_stop_distribution(name: &str) -> Result<(), WslError> {
 
     debug!("Verifying all distributions have stopped");
     wait_for_stopped(None, std::time::Duration::from_secs(15))?;
+    keepalive::release_all();
     info!("All WSL instances shut down (force stop successful)");
     Ok(())
 }
 
-/// Delete/unregister a WSL distribution
-pub fn delete_distribution(name: &str) -> Result<(), WslError> {
+/// WSL unregisters by name. Check that it still names the registration
+/// shown in the confirmation dialog, including after any settings I/O.
+fn confirmed_registration(
+    name: &str,
+    expected: Option<&str>,
+    current: Option<String>,
+) -> Result<String, WslError> {
+    current.filter(|id| {
+        !id.is_empty() && expected.is_some_and(|chosen| chosen.eq_ignore_ascii_case(id))
+    }).ok_or_else(|| WslError::CommandFailed(format!(
+        "Could not verify the registration of '{name}'. Refresh the distribution list and confirm deletion again."
+    )))
+}
+
+pub fn delete_distribution(name: &str, expected: Option<&str>) -> Result<(), WslError> {
     info!("Deleting distribution '{}'", name);
-
-    // Get the ID before deletion so we can clean up metadata
-    let distro_id = metadata::get_distro_id_by_name(name);
-
+    let _lifecycle = keepalive::lock_lifecycle();
+    let verify = || confirmed_registration(name, expected, metadata::get_distro_id_by_name(name));
+    let id = verify()?;
+    keepalive::pin_before_change(name, &id)?;
+    keepalive::release(name);
+    verify()?;
     let output = wsl_executor().unregister(name)?;
 
     if !output.success {
         warn!("Delete command failed for '{}': {}", name, output.stderr);
         return Err(WslError::CommandFailed(output.stderr));
     }
+    keepalive::release(name);
 
     // Delete metadata after successful unregister
-    if let Some(id) = distro_id {
-        if let Err(e) = metadata::delete_metadata(&id) {
-            warn!("Failed to delete metadata (non-fatal): {}", e);
-        } else {
-            info!("Deleted metadata for distribution '{}'", name);
-        }
+    if let Err(e) = metadata::delete_metadata(&id) {
+        warn!("Failed to delete metadata (non-fatal): {}", e);
+    } else {
+        info!("Deleted metadata for distribution '{}'", name);
     }
+    keepalive::forget_registration(name, &id)?;
 
     info!("Distribution '{}' deleted successfully", name);
     Ok(())
@@ -326,6 +355,8 @@ pub fn delete_distribution(name: &str) -> Result<(), WslError> {
 /// Shutdown all WSL distributions
 pub fn shutdown_all() -> Result<(), WslError> {
     info!("Shutting down all WSL instances");
+    let _lifecycle = keepalive::lock_lifecycle();
+    keepalive::release_all();
 
     let output = wsl_executor().shutdown()?;
 
@@ -336,6 +367,7 @@ pub fn shutdown_all() -> Result<(), WslError> {
 
     debug!("Verifying all distributions have stopped");
     wait_for_stopped(None, std::time::Duration::from_secs(15))?;
+    keepalive::release_all();
     info!("All WSL instances shut down");
     Ok(())
 }
@@ -345,6 +377,8 @@ pub fn shutdown_all() -> Result<(), WslError> {
 /// WARNING: This may cause data loss in running distributions
 pub fn force_kill_wsl() -> Result<(), WslError> {
     info!("Force killing all WSL processes using wsl --shutdown --force");
+    let _lifecycle = keepalive::lock_lifecycle();
+    keepalive::release_all();
 
     // Use --force directly for immediate termination
     let output = wsl_executor().shutdown_force()?;
@@ -367,6 +401,7 @@ pub fn force_kill_wsl() -> Result<(), WslError> {
         }
     }
 
+    keepalive::release_all();
     info!("WSL force shutdown completed - WSL will start automatically on next use");
     Ok(())
 }
@@ -766,6 +801,8 @@ pub fn rename_distribution(
         ));
     }
 
+    // A stale background poll must not attach to an old name during rename.
+    let lifecycle = keepalive::lock_lifecycle();
     // Check the distribution exists and is stopped, get old name
     let distros = list_distributions()?;
     let distro = distros
@@ -783,13 +820,18 @@ pub fn rename_distribution(
         )));
     }
 
-    // Use the resource monitor abstraction for registry rename
-    // This works transparently in both real and mock modes
+    // A GUID survives this rename. Migrate legacy choices before touching
+    // the registry, so a settings error cannot leave a half-applied rename.
+    keepalive::pin_before_change(&old_name, id)?;
     let rename_result = resource_monitor().rename_distribution_registry(id, new_name)?;
     let terminal_profile_path = rename_result.terminal_profile_path;
     let shortcut_path = rename_result.shortcut_path;
 
     info!("Registry updated: '{}' -> '{}'", old_name, new_name);
+    keepalive::release(&old_name);
+
+    keepalive::release(new_name);
+    drop(lifecycle);
 
     // Optionally update Windows Terminal profile fragment and settings.json files
     if options.update_terminal_profile {
@@ -1089,10 +1131,18 @@ pub fn list_mounted_disks() -> Result<Vec<MountedDisk>, WslError> {
         None => return Ok(Vec::new()),
     };
 
-    let output = wsl_executor().exec(
+    read_mounts(wsl_executor(), distro)
+}
+
+fn read_mounts(
+    executor: &dyn super::executor::WslCommandExecutor,
+    distro: &Distribution,
+) -> Result<Vec<MountedDisk>, WslError> {
+    let output = executor.exec_if_running(
         &distro.name,
         distro.id.as_deref(),
-        "cat /proc/self/mounts"
+        "cat /proc/self/mounts",
+        crate::settings::get_timeout_config().quick_secs,
     )?;
 
     if !output.success {
@@ -1177,6 +1227,37 @@ pub fn update_wsl(pre_release: bool, current_version: Option<&str>) -> Result<St
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn deletion_requires_the_same_registration_the_user_confirmed() {
+        let verify = |expected, actual: Option<&str>| {
+            super::confirmed_registration("Ubuntu", expected, actual.map(String::from))
+        };
+        assert!(verify(None, None).is_err());
+        assert!(verify(None, Some("B")).is_err());
+        assert!(verify(Some("A"), None).is_err());
+        assert!(verify(Some("A"), Some("B")).is_err());
+        assert!(verify(Some(""), Some("")).is_err());
+        assert_eq!(verify(Some("A"), Some("a")).unwrap(), "a");
+    }
+
+    #[test]
+    fn mount_query_skips_a_registration_stopped_after_inventory() {
+        use crate::wsl::executor::{MockWslExecutor, WslCommandExecutor};
+        let executor = MockWslExecutor::new();
+        let distro = super::Distribution {
+            name: "Ubuntu".into(),
+            state: super::DistroState::Running,
+            version: 2,
+            id: None,
+            is_default: true,
+            location: None,
+        };
+        assert!(super::read_mounts(&executor, &distro).is_ok());
+        assert!(executor.terminate(&distro.name).unwrap().success);
+        assert!(super::read_mounts(&executor, &distro).is_err());
+        assert!(!executor.distro_is_running(&distro.name));
+    }
+
     fn rename_terminal_fixture(content: &str, guid: &str, name: &str) -> Result<String, String> {
         let path = std::env::temp_dir().join(format!("wslui_terminal_{}.json", super::super::unique_temp_tag()));
         std::fs::write(&path, content).unwrap();

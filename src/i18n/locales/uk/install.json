@@ -1,0 +1,162 @@
+{
+  "title": "Додати дистрибутив",
+  "subtitle": "Виберіть спосіб встановлення дистрибутива Linux",
+  "mode": {
+    "quickInstall": "Швидке встановлення",
+    "quickInstallDesc": "Встановити з онлайн-каталогу WSL",
+    "download": "Завантаження",
+    "downloadDesc": "Пряме завантаження з власною назвою",
+    "community": "Спільнота",
+    "communityDesc": "Переглянути каталог образів LXC",
+    "container": "Контейнер",
+    "containerDesc": "Створити з образу контейнера"
+  },
+  "info": {
+    "quickInstall": "Дистрибутиви з онлайн-каталогу WSL. Якщо в налаштуваннях указано віддалене джерело, каталог може містити сторонні записи.",
+    "download": "Змінити цей каталог можна в розділі «Налаштування → Джерела дистрибутивів». Власні URL-адреси зберігаються для подальшого використання.",
+    "community": "Образи з {{url}}. Налаштуйте в розділі «Налаштування → Джерела дистрибутивів».",
+    "container": "Середовище виконання, вибране в налаштуваннях: {{runtime}}"
+  },
+  "containerRuntime": {
+    "builtin": "Вбудоване OCI (лише публічні реєстри)",
+    "docker": "Docker (підтримує реєстри з автентифікацією)",
+    "podman": "Podman (підтримує реєстри з автентифікацією)",
+    "custom": "Власне: {{path}}"
+  },
+  "filter": {
+    "all": "Усі"
+  },
+  "loading": "Завантаження доступних дистрибутивів…",
+  "empty": "Немає доступних дистрибутивів",
+  "catalogLoadFailed": "Не вдалося завантажити каталог дистрибутивів",
+  "catalogRetryHint": "Перевірте підключення до мережі та ввімкнені джерела дистрибутивів і повторіть спробу. Щоб перевірити каталог WSL, також можна виконати wsl --list --online у PowerShell.",
+  "install": "Встановити",
+  "useUrl": "Використати URL-адресу",
+  "useImage": "Використати образ",
+  "placeholder": {
+    "url": "Наприклад, https://example.com/distro-rootfs.tar.gz",
+    "image": "Наприклад, alpine:latest, gitlab/gitlab-runner:latest"
+  },
+  "customUrl": {
+    "label": "Власна URL-адреса",
+    "description": "Введіть пряме посилання на архів tar із rootfs",
+    "invalid": "«{{url}}» — недійсна URL-адреса. Введіть повне посилання http(s) на архів tar із rootfs."
+  },
+  "customImage": {
+    "label": "Власний образ",
+    "description": "Введіть посилання на будь-який образ OCI"
+  },
+  "alreadyInstalled": "«{{name}}» уже встановлено",
+  "progress": {
+    "installingWsl": "Завантаження та встановлення за допомогою WSL…",
+    "nativeInstallDetails": "Минуло {{elapsed}}. У цьому вікні неможливо відстежувати перебіг завантаження через WSL. Завантаження великих образів може тривати кілька хвилин.",
+    "success": "Успішно встановлено!",
+    "downloading": "Завантаження: {{percent}}% ({{downloaded}} / {{total}})",
+    "importing": "Імпорт до WSL…",
+    "pullingImage": "Завантаження образу контейнера…",
+    "downloadFailed": "Не вдалося завантажити"
+  },
+  "trademarkDisclaimer": "Логотипи дистрибутивів Linux є торговельними марками відповідних власників і використовуються тут лише для ідентифікації.\nЦя програма не пов’язана з жодним проєктом дистрибутива й не має їхнього офіційного схвалення.",
+  "installingAs": "Встановлення з назвою «{{name}}»",
+  "noDownloadable": "Не налаштовано дистрибутивів для завантаження",
+  "noContainerImages": "Не налаштовано образів контейнерів",
+  "communityDisabled": "Каталог спільноти вимкнено",
+  "communityDisabledHint": "Увімкніть його в розділі «Налаштування → Джерела дистрибутивів»",
+  "useCustomUrl": "Використати власну URL-адресу",
+  "useCustomImage": "Використати власний образ",
+  "catalogDisabled": "Каталог спільноти вимкнено. Увімкніть його в налаштуваннях.",
+  "catalogLoadError": "Не вдалося завантажити каталог",
+  "catalogNoMatch": "Немає дистрибутивів за запитом «{{query}}»",
+  "catalogVersionCount_one": "Доступна {{count}} версія",
+  "catalogVersionCount_few": "Доступні {{count}} версії",
+  "catalogVersionCount_many": "Доступно {{count}} версій",
+  "catalogVersionCount_other": "Доступно {{count}} версії",
+  "catalogCacheInfo": "Каталог кешовано {{date}} о {{time}}",
+  "errorNoDistro": "Виберіть дистрибутив",
+  "errorInstallFailed": "Не вдалося встановити дистрибутив",
+  "errorCreateFailed": "Не вдалося створити дистрибутив",
+  "downloadStarting": "Початок завантаження…",
+  "downloading": "Завантаження {{name}} {{release}}…",
+  "customDistribution": "Власний дистрибутив",
+  "customUrlName": "Власна URL-адреса",
+  "customImageName": "Власний образ",
+  "distroSources": {
+    "title": "Джерела дистрибутивів",
+    "description": "Виберіть, звідки завантажувати дистрибутиви",
+    "addUrl": "Додати URL-адресу",
+    "removeUrl": "Видалити",
+    "urlPlaceholder": "https://example.com/distro-rootfs.tar.gz",
+    "name": "Назва",
+    "namePlaceholder": "Наприклад, Alpine Linux",
+    "url": "URL-адреса",
+    "noSources": "Власні джерела не налаштовано",
+    "builtInSources": "Вбудовані джерела завжди доступні",
+    "tab": {
+      "quickInstall": "Швидке встановлення",
+      "container": "Контейнер",
+      "download": "Завантаження"
+    },
+    "badge": {
+      "builtIn": "вбудоване"
+    },
+    "form": {
+      "nameRequired": "Назва *",
+      "description": "Опис",
+      "downloadUrl": "URL-адреса завантаження *",
+      "sizeOptional": "Розмір (необов’язково)",
+      "containerImage": "Образ контейнера *",
+      "distroId": "Ідентифікатор дистрибутива *",
+      "distroIdHint": "Має відповідати ідентифікатору з <code>wsl --list --online</code>",
+      "placeholder": {
+        "downloadName": "Наприклад, Ubuntu 24.04 LTS",
+        "downloadDescription": "Наприклад, Noble Numbat — найновіша LTS",
+        "downloadUrl": "https://example.com/distro.tar.gz",
+        "downloadSize": "Наприклад, ~370 МБ",
+        "containerName": "Наприклад, Rocky Linux 9",
+        "containerDescription": "Наприклад, Linux для підприємств",
+        "containerImage": "Наприклад, docker.io/library/rockylinux:9",
+        "msStoreDistroId": "Наприклад, Ubuntu-24.04",
+        "msStoreDescription": "Наприклад, Noble Numbat"
+      }
+    },
+    "button": {
+      "update": "Оновити",
+      "add": "Додати",
+      "cancel": "Скасувати"
+    },
+    "dialog": {
+      "editDownloadSource": "Змінити джерело завантаження",
+      "addDownloadSource": "Додати джерело завантаження",
+      "editContainerImage": "Змінити образ контейнера",
+      "addContainerImage": "Додати образ контейнера",
+      "editQuickInstallMetadata": "Змінити метадані швидкого встановлення",
+      "addQuickInstallMetadata": "Додати метадані швидкого встановлення",
+      "resetDownloadSources": "Скинути джерела завантаження",
+      "resetDownloadSourcesMessage": "Буде відновлено стандартні джерела завантаження. Ваші власні джерела буде видалено.",
+      "resetDownloads": "Скинути завантаження",
+      "resetContainerImages": "Скинути образи контейнерів",
+      "resetContainerImagesMessage": "Буде відновлено стандартні образи контейнерів. Ваші власні образи буде видалено.",
+      "resetContainers": "Скинути контейнери",
+      "resetQuickInstallMetadata": "Скинути метадані швидкого встановлення",
+      "resetQuickInstallMetadataMessage": "Буде відновлено стандартні метадані швидкого встановлення. Ваші власні метадані буде видалено.",
+      "resetMetadata": "Скинути метадані"
+    },
+    "empty": {
+      "downloads": "Джерела завантаження не налаштовано.",
+      "containers": "Образи контейнерів не налаштовано.",
+      "quickInstall": "Метадані швидкого встановлення не налаштовано."
+    },
+    "info": {
+      "quickInstall": "Метадані швидкого встановлення визначають колір і опис дистрибутивів, які повертає <code>wsl --list --online</code>. Сам список дистрибутивів надає Microsoft."
+    },
+    "toggle": {
+      "disable": "Вимкнути",
+      "enable": "Увімкнути"
+    },
+    "action": {
+      "edit": "Змінити",
+      "delete": "Видалити",
+      "dismissError": "Приховати помилку"
+    }
+  }
+}

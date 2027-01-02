@@ -10,6 +10,8 @@
 import {
   selectors,
   focusMainWindow,
+  waitForQuickActionsClosed,
+  waitForActionComplete,
   waitForDistroState,
   waitForDialog,
   waitForDialogToDisappear,
@@ -21,6 +23,14 @@ import { setupHooks, actions } from "../base";
 
 describe("Quick Actions Menu", () => {
   setupHooks.standard();
+
+  // The popup is a persistent native window. Close it before the next
+  // test reloads the main WebView and discards the old focus listeners.
+  afterEach(async () => {
+    if (await browser.getTitle() === "WSL UI Popup") {
+      await actions.closeQuickActionsMenu();
+    }
+  });
 
   /**
    * Helper to close menu by clicking outside.
@@ -52,6 +62,35 @@ describe("Quick Actions Menu", () => {
       await expect(menu).toBeDisplayed();
     });
 
+    it("dispatches Rename once after the first menu loses native focus", async () => {
+      type Trace = { shown: string[]; closed: string[]; actions: string[][] };
+      type TestWindow = Window & { __menuTrace?: Trace };
+      await browser.execute(async () => {
+        // @ts-expect-error - Tauri global API is enabled in the desktop app.
+        const { event, window: windows } = window.__TAURI__;
+        const main = windows.getCurrentWindow();
+        const trace: Trace = { shown: [], closed: [], actions: [] };
+        (window as TestWindow).__menuTrace = trace;
+        type MenuEvent = { payload: { sessionId: string; actionId: string } };
+        await event.listen("popup-content-ready", ({ payload }: MenuEvent) => trace.shown.push(payload.sessionId));
+        await event.listen("popup-close", ({ payload }: MenuEvent) => trace.closed.push(payload.sessionId));
+        await event.listen("popup-action-selected", ({ payload }: MenuEvent) => {
+          trace.actions.push([payload.sessionId, payload.actionId]);
+        });
+        // Return focus to the main window exactly once as the first menu opens.
+        await main.once("tauri://blur", () => main.setFocus());
+      });
+
+      await actions.openRenameDialog("Debian");
+      const trace = await browser.execute(() => (window as TestWindow).__menuTrace);
+      if (!trace) throw new Error("Lost the main WebView during menu activation");
+      expect(trace.shown).toHaveLength(2);
+      expect(trace.shown[0]).not.toBe(trace.shown[1]);
+      expect(trace.closed).toEqual([trace.shown[0]]);
+      expect(trace.actions).toEqual([[trace.shown[1], "manage:rename"]]);
+      await expect($(selectors.renameDialog)).toBeDisplayed();
+    });
+
     it("should close menu when clicking outside", async () => {
       await actions.openQuickActionsMenu("Ubuntu");
       const menu = await $(selectors.quickActionsMenu);
@@ -62,6 +101,57 @@ describe("Quick Actions Menu", () => {
 
       const quickActionsButton = await $(selectors.distroCardByName("Ubuntu")).$(selectors.quickActionsButton);
       expect(await quickActionsButton.getAttribute("aria-expanded")).toBe("false");
+    });
+  });
+
+  describe("Accessibility scaling", () => {
+    it("@smoke keeps status icons visible in a narrow WebView", async () => {
+      await actions.openManageSubmenu("Ubuntu");
+      const fits = await browser.execute(() => {
+        const root = document.getElementById("popup-root")!;
+        const previous = root.style.width;
+        try {
+          // The 260px popup has about 173 CSS pixels at 150% text scaling.
+          root.style.width = "173px";
+          const indicators = root.querySelectorAll('[data-testid^="requires-"]');
+          const bounds = root.getBoundingClientRect();
+          return indicators.length > 0 && root.scrollWidth <= root.clientWidth &&
+            Array.from(indicators).every((icon) => {
+              const rect = icon.getBoundingClientRect();
+              return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right;
+            });
+        } finally {
+          root.style.width = previous;
+        }
+      });
+      expect(fits).toBe(true);
+    });
+
+    it("@smoke scrolls the last disk usage line above the dialog edge with large text", async () => {
+      await actions.openQuickActionsMenu("Ubuntu");
+      await $(selectors.quickAction("custom-disk-usage")).click();
+      await switchToMainWindow();
+      await $('[role="dialog"] pre').waitForDisplayed({ timeout: 5000 });
+      const visible = await browser.execute(async () => {
+        const root = document.documentElement;
+        const pre = document.querySelector<HTMLElement>('[role="dialog"] pre')!;
+        const body = pre.parentElement!;
+        const frame = body.parentElement!;
+        const originalSize = root.style.fontSize;
+        const originalOutput = pre.textContent;
+        try {
+          // Keep the mock deterministic on both 720p and larger displays.
+          root.style.fontSize = Math.max(24, window.innerHeight / 30) + "px";
+          pre.textContent = "/dev/sda  100G  35G  65G  35%  /mnt/data\n".repeat(80) + "last line";
+          await Promise.all(frame.getAnimations().map((animation) => animation.finished));
+          body.scrollTop = body.scrollHeight;
+          return body.scrollTop > 0 && pre.getBoundingClientRect().bottom <= frame.getBoundingClientRect().bottom;
+        } finally {
+          root.style.fontSize = originalSize;
+          pre.textContent = originalOutput;
+        }
+      });
+      expect(visible).toBe(true);
     });
   });
 
@@ -206,7 +296,10 @@ describe("Quick Actions Menu", () => {
       const restartAction = await $(selectors.restartAction);
       await restartAction.click();
 
-      // After restart, should be running again
+      // The card was already ONLINE before the command. Wait for the
+      // popup action to be handled and the new list to be fetched.
+      await waitForQuickActionsClosed("Ubuntu");
+      await waitForActionComplete();
       await waitForDistroState("Ubuntu", "ONLINE", 15000);
     });
   });
@@ -231,6 +324,7 @@ describe("Quick Actions Menu", () => {
       );
 
       expect(await quickActionsButton.getAttribute("aria-expanded")).toBe("false");
+      await expect($(selectors.distroCardByName("Debian")).$('[data-testid="primary-badge"]')).toBeDisplayed();
     });
 
     it("should disable actions during operation", async () => {

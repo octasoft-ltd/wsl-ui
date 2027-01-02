@@ -18,6 +18,8 @@
     "user": "Definir usuário padrão...",
     "rename": "Renomear...",
     "sparse": "Modo esparso",
+    "sparseEnable": "Ativar modo esparso",
+    "sparseDisable": "Desativar modo esparso",
     "version": "Definir versão do WSL"
   },
   "customActions": {
@@ -47,6 +49,7 @@
     "all": "Todas as distribuições",
     "pattern": "Padrão: {{pattern}}",
     "count_one": "{{count}} distribuição",
+    "count_many": "{{count}} distribuições",
     "count_other": "{{count}} distribuições"
   },
   "sparseChanged": "Modo esparso alterado",
@@ -75,10 +78,10 @@
     "runOnStartup": "Executar na inicialização",
     "runOnStartupDesc": "Executar quando uma distribuição correspondente iniciar",
     "confirmBeforeRun": "Confirmar antes de executar",
-    "runInTerminal": "Executar no terminal",
-    "runInTerminalDesc": "Executar o comando em uma janela de terminal visível",
     "showOutput": "Mostrar saída",
     "showOutputDesc": "Exibir a saída do comando em um diálogo",
+    "runInTerminal": "Executar no terminal",
+    "runInTerminalDesc": "Executar o comando em uma janela de terminal visível",
     "target": "Distribuições alvo",
     "targetAll": "Todas as distribuições",
     "targetSpecific": "Distribuições específicas",

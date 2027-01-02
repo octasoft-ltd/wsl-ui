@@ -86,12 +86,12 @@ export function QuickActionsPopup({ distro, actions, onAction }: QuickActionsPop
   return (
     <div
       aria-label={`${t("quickActions.title")}: ${distro.name}`}
-      className="bg-transparent min-w-[220px] h-screen"
+      className="bg-transparent w-full h-screen [overflow-wrap:anywhere]"
       data-testid="quick-actions-menu"
       onKeyDown={handleMenuKeyDown}
       role="menu"
     >
-      <div className="bg-theme-bg-secondary rounded-xl shadow-xl shadow-black/70 py-1 h-full overflow-y-auto">
+      <div className="bg-theme-bg-secondary rounded-xl shadow-xl shadow-black/70 py-1 h-full overflow-y-auto [&_button>span]:shrink-0 [&_button>span.flex]:shrink [&_button>span.flex]:min-w-0 [&_button_svg]:shrink-0">
       {/* Top accent line */}
       <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-theme-accent-primary/30 to-transparent" />
 

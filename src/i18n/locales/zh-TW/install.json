@@ -39,7 +39,8 @@
   },
   "customUrl": {
     "label": "自訂 URL",
-    "description": "輸入 rootfs 壓縮檔的直接連結"
+    "description": "輸入 rootfs 壓縮檔的直接連結",
+    "invalid": "「{{url}}」不是有效的 URL。請輸入指向 rootfs tar 封存檔的完整 http(s) 連結。"
   },
   "customImage": {
     "label": "自訂映像",
@@ -47,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" 已安裝",
   "progress": {
-    "installingStore": "正在從 Microsoft Store 安裝...",
+    "installingWsl": "正在透過 WSL 下載並安裝…",
+    "nativeInstallDetails": "已過時間：{{elapsed}}。此視窗無法顯示 WSL 的下載進度。下載大型映像可能需要數分鐘。",
     "success": "安裝成功！",
     "downloading": "正在下載：{{percent}}%（{{downloaded}} / {{total}}）",
     "importing": "正在匯入到 WSL...",

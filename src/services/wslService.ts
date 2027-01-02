@@ -75,14 +75,20 @@ export const wslService = {
     await invoke("stop_distribution", { name });
   },
 
+  /** The backend verifies the card's registration before changing the choice. */
+  async setKeepAliveDistro(name: string, id: string | undefined, enabled: boolean): Promise<void> {
+    info(`[wslService] Setting keep-alive for ${name}: ${enabled}`);
+    await invoke("set_keep_alive_distro", { name, id: id ?? null, enabled });
+  },
+
   async forceStopDistribution(name: string): Promise<void> {
     info(`[wslService] Force stopping distribution: ${name}`);
     await invoke("force_stop_distribution", { name });
   },
 
-  async deleteDistribution(name: string): Promise<void> {
+  async deleteDistribution(name: string, id: string | undefined): Promise<void> {
     info(`[wslService] Deleting distribution: ${name}`);
-    await invoke("delete_distribution", { name });
+    await invoke("delete_distribution", { name, id: id ?? null });
   },
 
   async shutdownAll(): Promise<void> {

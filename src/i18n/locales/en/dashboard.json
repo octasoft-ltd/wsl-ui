@@ -25,6 +25,8 @@
   "card": {
     "suspend": "Suspend",
     "launch": "Launch",
+    "keepAlive": "Keep running",
+    "keepAliveTooltip": "Keeps an active distro running after its last terminal closes. Turn this off, stop the distro or quit WSL UI to release the hidden WSL session.",
     "openTerminal": "Open Terminal",
     "openRdp": "Open Remote Desktop",
     "quickActions": "Quick Actions",

@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "./settingsStore";
+import { useDistroStore } from "./distroStore";
+import { useNotificationStore } from "./notificationStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import type { AppSettings } from "../types/settings";
 
@@ -21,9 +23,12 @@ describe("settingsStore", () => {
     useSettingsStore.setState({
       settings: DEFAULT_SETTINGS,
       isLoading: false,
+      hasLoaded: false,
+      keepAlivePending: [],
       error: null,
     });
     vi.clearAllMocks();
+    vi.mocked(invoke).mockReset();
   });
 
   describe("initial state", () => {
@@ -38,6 +43,211 @@ describe("settingsStore", () => {
       const state = useSettingsStore.getState();
       expect(state.settings.ideCommand).toBe("code");
       expect(state.settings.terminalCommand).toBe("auto");
+    });
+  });
+
+  describe("Keep running", () => {
+    const ubuntu = { name: "Ubuntu", id: "ubuntu-id" };
+    const debian = { name: "Debian", id: "debian-id" };
+    const switchOn = () => useSettingsStore.getState().setKeepAliveDistro(ubuntu.name, ubuntu.id, true);
+
+    beforeEach(() => {
+      useNotificationStore.getState().clearAll();
+      useDistroStore.setState({ distributions: [] });
+      const refresh = vi.spyOn(useDistroStore.getState(), "fetchDistros").mockResolvedValue(undefined);
+      return () => refresh.mockRestore();
+    });
+
+    it("sends the card ID and applies only its own choice when responses arrive out of order", async () => {
+      useSettingsStore.setState({
+        settings: { ...DEFAULT_SETTINGS, keepAliveDistros: ["uBuntu", "Alpine"], keepAliveDistroIds: ["other"] },
+      });
+      let finish!: () => void;
+      vi.mocked(invoke).mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }))
+        .mockResolvedValueOnce(undefined);
+      const slow = switchOn();
+      await useSettingsStore.getState().setKeepAliveDistro(debian.name, debian.id, true);
+      const pending = useSettingsStore.getState().keepAlivePending;
+      finish();
+      await slow;
+      expect(invoke).toHaveBeenCalledWith("set_keep_alive_distro", { ...ubuntu, enabled: true });
+      expect(pending).toEqual([ubuntu]);
+      expect(useSettingsStore.getState().settings).toMatchObject({
+        keepAliveDistros: ["Alpine"], keepAliveDistroIds: ["other", debian.id, ubuntu.id],
+      });
+      expect(useSettingsStore.getState().keepAlivePending).toEqual([]);
+    });
+
+    it("disables both forms of this choice without clearing a different registration", async () => {
+      useSettingsStore.setState({
+        settings: {
+          ...DEFAULT_SETTINGS, keepAliveDistros: ["Ubuntu", "Debian"], keepAliveDistroIds: ["UBUNTU-ID", "other"],
+        },
+      });
+      vi.mocked(invoke).mockResolvedValueOnce(undefined);
+      await useSettingsStore.getState().setKeepAliveDistro(ubuntu.name, ubuntu.id, false);
+      expect(useSettingsStore.getState().settings).toMatchObject({
+        keepAliveDistros: ["Debian"], keepAliveDistroIds: ["other"],
+      });
+    });
+
+    it("preserves both sets of choices across a pending general settings save", async () => {
+      let finishSave!: () => void;
+      vi.mocked(invoke).mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve; }));
+      const save = useSettingsStore.getState().updateSetting("ideCommand", "cursor");
+      const choices = { keepAliveDistros: ["Alpine"], keepAliveDistroIds: [ubuntu.id] };
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...choices } });
+      finishSave();
+      await save;
+      expect(useSettingsStore.getState().settings).toMatchObject({ ...choices, ideCommand: "cursor" });
+    });
+
+    it.each([undefined, "stale-id"])("refreshes stale inventory and reports a rejected %s ID once", async (id) => {
+      vi.mocked(invoke).mockRejectedValueOnce("Registration changed").mockResolvedValueOnce(DEFAULT_SETTINGS);
+      await useSettingsStore.getState().setKeepAliveDistro(ubuntu.name, id, true);
+      expect(invoke).toHaveBeenCalledWith("set_keep_alive_distro", { name: "Ubuntu", id: id ?? null, enabled: true });
+      expect(useDistroStore.getState().fetchDistros).toHaveBeenCalledExactlyOnceWith(true);
+      expect(useSettingsStore.getState().settings.keepAliveDistroIds).toEqual([]);
+      expect(useSettingsStore.getState().keepAlivePending).toEqual([]);
+      expect(useNotificationStore.getState().notifications).toMatchObject([
+        { type: "error", message: "Registration changed" },
+      ]);
+    });
+
+    it("protects a pending switch during a settings load and rollback", async () => {
+      let rejectEnable!: (error: string) => void;
+      vi.mocked(invoke)
+        .mockReturnValueOnce(new Promise((_, reject) => { rejectEnable = reject; }))
+        .mockResolvedValueOnce({
+          ...DEFAULT_SETTINGS, keepAliveDistros: ["ubuntu", "Debian"], keepAliveDistroIds: ["UBUNTU-ID", "other"],
+        })
+        .mockResolvedValueOnce(DEFAULT_SETTINGS);
+      const enable = switchOn();
+      await useSettingsStore.getState().loadSettings();
+      const during = useSettingsStore.getState().settings;
+      rejectEnable("Session failed");
+      await enable;
+      const expected = { keepAliveDistros: ["Debian"], keepAliveDistroIds: ["other"] };
+      expect(during).toMatchObject(expected);
+      expect(useSettingsStore.getState().settings).toMatchObject(expected);
+    });
+
+    it("reads back only the failed switch when the backend could not roll it back", async () => {
+      useSettingsStore.setState({
+        settings: {
+          ...DEFAULT_SETTINGS, ideCommand: "cursor", keepAliveDistros: ["Debian", "ubuntu"], keepAliveDistroIds: ["other"],
+        },
+      });
+      vi.mocked(invoke)
+        .mockRejectedValueOnce("Could not roll back")
+        .mockResolvedValueOnce({ ...DEFAULT_SETTINGS, keepAliveDistroIds: ["UBUNTU-ID"] });
+      await switchOn();
+      expect(useSettingsStore.getState().settings).toMatchObject({
+        keepAliveDistros: ["Debian"], keepAliveDistroIds: ["other", "UBUNTU-ID"], ideCommand: "cursor",
+      });
+      expect(useSettingsStore.getState().error).toBe("Could not roll back");
+    });
+
+    it("keeps the last known switch and original error if the recovery read fails", async () => {
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, keepAliveDistroIds: [ubuntu.id] } });
+      vi.mocked(invoke).mockRejectedValueOnce("Cannot disable").mockRejectedValueOnce("Read failed");
+      await useSettingsStore.getState().setKeepAliveDistro(ubuntu.name, ubuntu.id, false);
+      expect(useSettingsStore.getState().settings.keepAliveDistroIds).toEqual([ubuntu.id]);
+      expect(useSettingsStore.getState().keepAlivePending).toEqual([]);
+      expect(useSettingsStore.getState().error).toBe("Cannot disable");
+    });
+
+    it("does not let an older settings response undo a completed toggle or restore a stale name", async () => {
+      let resolveLoad!: (settings: AppSettings) => void;
+      vi.mocked(invoke)
+        .mockReturnValueOnce(new Promise<AppSettings>((resolve) => { resolveLoad = resolve; }))
+        .mockResolvedValueOnce(undefined);
+      const load = useSettingsStore.getState().loadSettings();
+      await switchOn();
+      resolveLoad({ ...DEFAULT_SETTINGS, keepAliveDistros: ["Ubuntu", "Debian"], keepAliveDistroIds: ["other"] });
+      await load;
+      expect(useSettingsStore.getState().settings).toMatchObject({
+        keepAliveDistros: ["Debian"], keepAliveDistroIds: ["other", ubuntu.id],
+      });
+    });
+  });
+
+  describe("Keep running inventory recovery", () => {
+    const distro = { name: "Ubuntu", id: "old", state: "Stopped", version: 2, isDefault: true } as const;
+    beforeEach(() => {
+      useDistroStore.setState({ distributions: [distro], error: null, isTimeoutError: false });
+      useNotificationStore.getState().clearAll();
+      useSettingsStore.setState({
+        settings: {
+          ...DEFAULT_SETTINGS, keepAliveDistros: ["UBUNTU", "Debian"], keepAliveDistroIds: ["OLD", "other"],
+        },
+      });
+    });
+
+    it("updates the current registration after the backend rejects a stale card", async () => {
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        switch (command) {
+          case "set_keep_alive_distro": throw new Error("Registration changed");
+          case "get_settings": return { ...DEFAULT_SETTINGS, keepAliveDistroIds: ["replacement"] };
+          case "list_distributions": return [{ ...distro, id: "replacement" }];
+          case "get_distribution_disk_size": return 0;
+          case "get_all_distro_metadata": return {};
+          case "refresh_tray_menu": return;
+          default: throw new Error(`Unexpected command ${command}`);
+        }
+      });
+      await useSettingsStore.getState().setKeepAliveDistro(distro.name, distro.id, false);
+      expect(useDistroStore.getState().distributions[0].id).toBe("replacement");
+      expect(useSettingsStore.getState().settings).toMatchObject({
+        keepAliveDistros: ["Debian"], keepAliveDistroIds: ["other", "replacement"],
+      });
+      expect(useNotificationStore.getState().notifications).toHaveLength(1);
+    });
+
+    it("shows a shared timeout once with the inventory recovery guidance", async () => {
+      vi.mocked(invoke).mockRejectedValue("WSL timed out");
+      await useSettingsStore.getState().setKeepAliveDistro(distro.name, distro.id, false);
+      expect(useDistroStore.getState()).toMatchObject({ error: "WSL timed out", isTimeoutError: true });
+      expect(useNotificationStore.getState().notifications).toHaveLength(0);
+    });
+
+    it("removes a deleted registration and legacy name even if reloading settings fails", async () => {
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        switch (command) {
+          case "delete_distribution": return;
+          case "list_distributions": return [];
+          case "refresh_tray_menu": return;
+          case "get_settings": throw new Error("Settings unavailable");
+          default: throw new Error(`Unexpected command ${command}`);
+        }
+      });
+      await useDistroStore.getState().deleteDistro(distro.name, distro.id);
+      expect(invoke).toHaveBeenCalledWith("delete_distribution", { name: distro.name, id: distro.id });
+      expect(useDistroStore.getState().distributions).toEqual([]);
+      expect(useSettingsStore.getState().settings).toMatchObject({
+        keepAliveDistros: ["Debian"], keepAliveDistroIds: ["other"],
+      });
+      expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "get_settings")).toHaveLength(1);
+    });
+
+    it.each([undefined, "stale"])("sends the original ID %s and preserves a replacement on rejected delete", async (id) => {
+      const original = useSettingsStore.getState().settings;
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        switch (command) {
+          case "delete_distribution": throw new Error("Refresh the registration");
+          case "list_distributions": return [distro];
+          case "refresh_tray_menu": return;
+          case "get_distribution_disk_size": return 0;
+          case "get_all_distro_metadata": return {};
+          case "get_settings": throw new Error("Settings unavailable");
+          default: throw new Error(`Unexpected command ${command}`);
+        }
+      });
+      await useDistroStore.getState().deleteDistro(distro.name, id);
+      expect(invoke).toHaveBeenCalledWith("delete_distribution", { name: distro.name, id: id ?? null });
+      expect(useDistroStore.getState().distributions[0].id).toBe(distro.id);
+      expect(useDistroStore.getState().error).toBe("Refresh the registration");
+      expect(useSettingsStore.getState().settings).toEqual(original);
     });
   });
 

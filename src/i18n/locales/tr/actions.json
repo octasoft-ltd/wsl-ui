@@ -18,6 +18,8 @@
     "user": "Varsayılan Kullanıcıyı Ayarla...",
     "rename": "Yeniden Adlandır...",
     "sparse": "Seyrek Modu",
+    "sparseEnable": "Seyrek modu etkinleştir",
+    "sparseDisable": "Seyrek modu devre dışı bırak",
     "version": "WSL Sürümünü Ayarla"
   },
   "customActions": {

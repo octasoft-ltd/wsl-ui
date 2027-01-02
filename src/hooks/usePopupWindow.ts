@@ -149,8 +149,9 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
     };
 
     const mainWindow = getCurrentWindow();
-    const [windowPosition, scaleFactor, monitor] = await Promise.all([
+    const [windowPosition, windowSize, scaleFactor, monitor] = await Promise.all([
       mainWindow.innerPosition(),
+      mainWindow.innerSize(),
       mainWindow.scaleFactor(),
       currentMonitor(),
     ]);
@@ -160,17 +161,23 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
     const anchorBounds = anchorElement.getBoundingClientRect();
     const monitorSize = monitor?.size;
     const monitorPosition = monitor?.position;
-    const screenWidth = monitorSize ? monitorSize.width / scaleFactor : window.innerWidth;
-    const screenHeight = monitorSize ? monitorSize.height / scaleFactor : window.innerHeight;
+    // WebView2 applies Windows text scaling to CSS pixels independently of
+    // monitor DPI. Convert both the anchor and the menu to Tauri logical units.
+    const cssScale = window.innerWidth > 0 && windowSize.width > 0
+      ? windowSize.width / (window.innerWidth * scaleFactor)
+      : 1;
+    const screenWidth = (monitorSize ?? windowSize).width / scaleFactor;
+    const screenHeight = (monitorSize ?? windowSize).height / scaleFactor;
     const monitorLeft = monitorPosition ? monitorPosition.x / scaleFactor : 0;
     const monitorTop = monitorPosition ? monitorPosition.y / scaleFactor : 0;
     const monitorRight = monitorLeft + screenWidth;
     const monitorBottom = monitorTop + screenHeight;
-    const popupHeight = Math.min(height, Math.round(screenHeight * MAX_SCREEN_HEIGHT_RATIO));
-    const anchorScreenX = windowPosition.x / scaleFactor + anchorBounds.left;
-    const belowAnchorY = windowPosition.y / scaleFactor + anchorBounds.bottom + POPUP_GAP_PX;
-    const aboveAnchorY = windowPosition.y / scaleFactor + anchorBounds.top - popupHeight - POPUP_GAP_PX;
-    const popupX = Math.max(monitorLeft, Math.min(anchorScreenX, monitorRight - width));
+    const popupWidth = Math.min(Math.round(width * cssScale), Math.floor(screenWidth));
+    const popupHeight = Math.min(Math.round(height * cssScale), Math.round(screenHeight * MAX_SCREEN_HEIGHT_RATIO));
+    const anchorScreenX = windowPosition.x / scaleFactor + anchorBounds.left * cssScale;
+    const belowAnchorY = windowPosition.y / scaleFactor + anchorBounds.bottom * cssScale + POPUP_GAP_PX;
+    const aboveAnchorY = windowPosition.y / scaleFactor + anchorBounds.top * cssScale - popupHeight - POPUP_GAP_PX;
+    const popupX = Math.max(monitorLeft, Math.min(anchorScreenX, monitorRight - popupWidth));
     const popupY = belowAnchorY + popupHeight <= monitorBottom
       ? belowAnchorY
       : Math.max(monitorTop, aboveAnchorY);
@@ -192,6 +199,7 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
           persistentPopupWindow = { ...persistentPopupWindow, webviewReady: true };
         }
         void sendPopupData().catch((error) => {
+          if (!isCurrentOpenRequest()) return;
           logger.error("Failed to initialize popup window", "usePopupWindow", error);
           hide();
         });
@@ -222,9 +230,14 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
           return;
         }
         persistentPopupWindow?.window.show()
-          .then(() => persistentPopupWindow?.window.setFocus())
-          .then(() => setIsOpen(true))
+          .then(() => {
+            if (isCurrentOpenRequest()) return persistentPopupWindow?.window.setFocus();
+          })
+          .then(() => {
+            if (isCurrentOpenRequest()) setIsOpen(true);
+          })
           .catch((error) => {
+            if (!isCurrentOpenRequest()) return;
             logger.error("Failed to show popup window", "usePopupWindow", error);
             hide();
           });
@@ -254,7 +267,7 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
         persistentPopupWindow = { webviewReady: true, window: existingPopupWindow };
         await Promise.all([
           existingPopupWindow.setPosition(new LogicalPosition(popupX, popupY)),
-          existingPopupWindow.setSize(new LogicalSize(width, popupHeight)),
+          existingPopupWindow.setSize(new LogicalSize(popupWidth, popupHeight)),
         ]);
         if (isCurrentOpenRequest()) {
           await sendPopupData();
@@ -272,7 +285,7 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
         transparent: true,
         url,
         visible: false,
-        width,
+        width: popupWidth,
         x: Math.round(popupX),
         y: Math.round(popupY),
       });
@@ -291,7 +304,7 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
 
     await Promise.all([
       persistentPopupWindow.window.setPosition(new LogicalPosition(popupX, popupY)),
-      persistentPopupWindow.window.setSize(new LogicalSize(width, popupHeight)),
+      persistentPopupWindow.window.setSize(new LogicalSize(popupWidth, popupHeight)),
     ]);
     if (!isCurrentOpenRequest()) {
       return;
@@ -303,7 +316,7 @@ export function usePopupWindow(options: PopupWindowOptions): PopupWindowHandle {
 
   useEffect(() => () => {
     if (activeTokenRef.current) {
-      hide();
+      hide(false);
     }
   }, [hide]);
 

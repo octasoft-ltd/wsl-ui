@@ -28,6 +28,8 @@
   },
   "loading": "Verfügbare Distributionen werden geladen...",
   "empty": "Keine Distributionen verfügbar",
+  "catalogLoadFailed": "Der Distributionskatalog konnte nicht geladen werden",
+  "catalogRetryHint": "Prüfen Sie Ihre Netzwerkverbindung und die aktivierten Distributionsquellen und versuchen Sie es erneut. Sie können den WSL-Katalog auch mit wsl --list --online in PowerShell prüfen.",
   "install": "Installieren",
   "useUrl": "URL verwenden",
   "useImage": "Image verwenden",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "Benutzerdefinierte URL",
-    "description": "Geben Sie einen direkten Link zu einem rootfs-Tarball ein"
+    "description": "Geben Sie einen direkten Link zu einem rootfs-Tarball ein",
+    "invalid": "„{{url}}“ ist keine gültige URL. Geben Sie einen vollständigen HTTP(S)-Link zu einem rootfs-Tar-Archiv ein."
   },
   "customImage": {
     "label": "Benutzerdefiniertes Image",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" ist bereits installiert",
   "progress": {
-    "installingStore": "Installation aus dem Microsoft Store...",
+    "installingWsl": "Download und Installation mit WSL…",
+    "nativeInstallDetails": "Verstrichene Zeit: {{elapsed}}. Der Fortschritt des WSL-Downloads ist in diesem Fenster nicht verfügbar. Große Images können mehrere Minuten benötigen.",
     "success": "Erfolgreich installiert!",
     "downloading": "Herunterladen: {{percent}}% ({{downloaded}} / {{total}})",
     "importing": "Import in WSL...",

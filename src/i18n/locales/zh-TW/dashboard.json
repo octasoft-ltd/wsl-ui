@@ -25,6 +25,8 @@
   "card": {
     "suspend": "暫停",
     "launch": "啟動",
+    "keepAlive": "保持執行",
+    "keepAliveTooltip": "WSL UI 開啟期間保持此發行版執行；手動停止或退出應用程式後釋放",
     "openTerminal": "開啟終端",
     "openRdp": "開啟遠端桌面",
     "quickActions": "快捷操作",

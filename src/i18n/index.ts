@@ -45,6 +45,7 @@ export const supportedLanguages = [
   { code: "pl", name: "Polish", nativeName: "Polski" },
   { code: "tr", name: "Turkish", nativeName: "Türkçe" },
   { code: "it", name: "Italian", nativeName: "Italiano" },
+  { code: "uk", name: "Ukrainian", nativeName: "Українська" },
 ] as const;
 
 export type SupportedLanguage = (typeof supportedLanguages)[number]["code"];
@@ -61,16 +62,14 @@ export function resolveLanguage(browserLang: string): SupportedLanguage {
   if (exact) return exact.code;
 
   // 2. Script-based mapping for Chinese (zh-Hant → zh-TW, zh-Hans → zh-CN)
-  const lower = browserLang.toLowerCase();
-  if (lower.includes("hant") || lower.includes("tw") || lower.includes("hk") || lower.includes("mo")) {
-    return "zh-TW";
-  }
-  if (lower.includes("hans") || lower.includes("cn") || lower.includes("sg")) {
-    return "zh-CN";
+  const [baseLang, ...subtags] = browserLang.toLowerCase().split("-");
+  if (baseLang === "zh") {
+    if (subtags.includes("hant")) return "zh-TW";
+    if (subtags.includes("hans")) return "zh-CN";
+    return subtags.some((tag) => ["tw", "hk", "mo"].includes(tag)) ? "zh-TW" : "zh-CN";
   }
 
   // 3. Base language match (e.g. "fr-CA" → "fr", "de-AT" → "de", "es-MX" → "es")
-  const baseLang = browserLang.split("-")[0];
   const baseMatch = supportedLanguages.find((l) => l.code === baseLang);
   if (baseMatch) return baseMatch.code;
 
@@ -97,6 +96,7 @@ const languageImports: Record<string, () => Promise<Record<string, Record<string
   pl: () => import("./locales/pl/index").then((m) => m.default),
   tr: () => import("./locales/tr/index").then((m) => m.default),
   it: () => import("./locales/it/index").then((m) => m.default),
+  uk: () => import("./locales/uk/index").then((m) => m.default),
 };
 
 export async function loadLanguage(lng: string): Promise<void> {

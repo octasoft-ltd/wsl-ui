@@ -18,6 +18,8 @@
     "user": "기본 사용자 설정...",
     "rename": "이름 변경...",
     "sparse": "스파스 모드",
+    "sparseEnable": "스파스 모드 사용",
+    "sparseDisable": "스파스 모드 사용 안 함",
     "version": "WSL 버전 설정"
   },
   "customActions": {
@@ -75,10 +77,10 @@
     "runOnStartup": "시작 시 실행",
     "runOnStartupDesc": "일치하는 배포판 시작 시 실행",
     "confirmBeforeRun": "실행 전 확인",
-    "runInTerminal": "터미널에서 실행",
-    "runInTerminalDesc": "표시되는 터미널 창에서 명령 실행",
     "showOutput": "출력 표시",
     "showOutputDesc": "대화 상자에 명령 출력 표시",
+    "runInTerminal": "터미널에서 실행",
+    "runInTerminalDesc": "표시되는 터미널 창에서 명령 실행",
     "target": "대상 배포판",
     "targetAll": "모든 배포판",
     "targetSpecific": "특정 배포판",

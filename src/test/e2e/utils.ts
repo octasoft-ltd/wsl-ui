@@ -14,6 +14,7 @@
  */
 
 import type { ChainablePromiseElement } from "webdriverio";
+import { selectWebView } from "../../../scripts/desktop-windows";
 
 /**
  * Type alias for element parameters that can accept either the resolved Element
@@ -68,10 +69,10 @@ export async function safeRefresh(): Promise<void> {
  *
  * @example
  * // Wait for actionInProgress to be null (operation complete)
- * await waitForStoreValue('__distroStore', 'state.actionInProgress', 'value === null');
+ * await waitForStoreValue('__distroStore', 'actionInProgress', 'value === null');
  *
  * // Wait for distro list to be loaded
- * await waitForStoreValue('__distroStore', 'state.distros.length', 'value > 0');
+ * await waitForStoreValue('__distroStore', 'distributions.length', 'value > 0');
  */
 export async function waitForStoreValue(
   storeName: string,
@@ -89,7 +90,7 @@ export async function waitForStoreValue(
           if (!storeInstance) return false;
 
           const state = storeInstance.getState();
-          // Navigate the selector path (e.g., "actionInProgress" or "distros.length")
+          // Navigate the selector path (e.g., "actionInProgress" or "distributions.length")
           const parts = selector.split('.');
           let value: unknown = state;
           for (const part of parts) {
@@ -125,12 +126,11 @@ export async function waitForStoreValue(
  * // Now safe to verify state
  */
 export async function waitForActionComplete(timeout: number = 15000): Promise<void> {
-  await waitForStoreValue(
-    '__distroStore',
-    'actionInProgress',
-    'value === null',
-    timeout
-  );
+  await switchToMainWindow();
+  await browser.waitUntil(async () => browser.execute(() => {
+    // @ts-expect-error - Store is exposed for testing
+    return window.__distroStore?.getState().actionInProgress === null;
+  }), { timeout, interval: 100, timeoutMsg: "Distribution action did not finish" });
 }
 
 /**
@@ -252,43 +252,26 @@ export async function waitForAppReady(): Promise<void> {
     }
   );
 
-  // Wait for distro store to be initialized and loaded (replaces arbitrary pause)
-  // This is optional - if store isn't exposed, fall back to waiting for distro cards
-  const storeReady = await browser.waitUntil(
-    async () => {
-      return browser.execute(() => {
-        // @ts-expect-error - Store is exposed for testing
-        const store = window.__distroStore;
-        if (!store) return false;
-        const state = store.getState();
-        // Ready when: store exists, not loading, and distros array exists
-        return !state.isLoading && Array.isArray(state.distros);
-      });
-    },
-    {
-      timeout: 5000,
-      interval: 100,
-    }
-  ).then(() => true).catch(() => false);
+  // A store update can precede React's commit. Wait for an initial card
+  // when data is available, and handle an actually empty inventory.
+  await browser.waitUntil(async () => browser.execute(() => {
+    // @ts-expect-error - Store is exposed for testing
+    const state = window.__distroStore?.getState();
+    return !!state && !state.isLoading && Array.isArray(state.distributions) &&
+      (!state.distributions.length || !!document.querySelector('[data-testid^="distro-card-"]'));
+  }), { timeout: 10000, interval: 100, timeoutMsg: "Distribution list did not finish loading" });
+  await waitForDistroCardsToSettle();
+}
 
-  // If store-based check didn't work, fall back to waiting for UI elements
-  if (!storeReady) {
-    await browser.waitUntil(
-      async () => {
-        // Check for either distro cards or the "no distributions" message
-        const cards = await $$('[data-testid^="distro-card"]');
-        if ((await cards.length) > 0) return true;
-        // Also accept if header is visible (app is loaded even if no distros)
-        const header = await $("header");
-        return header.isDisplayed();
-      },
-      {
-        timeout: 5000,
-        interval: 100,
-        timeoutMsg: "App UI did not load within timeout",
-      }
-    );
-  }
+/** A staggered card can have no WebDriver text until it has faded in. */
+export async function waitForDistroCardsToSettle(): Promise<void> {
+  await browser.waitUntil(async () => browser.execute(() => {
+    const cards = document.querySelectorAll('[data-testid^="distro-card-"]');
+    return Array.from(cards).every(card => !card.getAnimations().some(animation =>
+      animation instanceof CSSAnimation && animation.animationName === "fadeSlideIn" &&
+      animation.playState === "running"
+    ));
+  }), { timeout: 5000, interval: 100, timeoutMsg: "Distribution cards did not settle" });
 }
 
 /** Wait until settings are loaded and any asynchronous save has completed. */
@@ -303,6 +286,10 @@ export async function waitForSettingsSaved(): Promise<void> {
 
 /** Reset mock data before refreshing, and finish fixture saves before reloading. */
 export async function resetMockState(): Promise<void> {
+  // Closing the popup can precede completion of its native command. A late
+  // restart or set-default must not change the next case's fresh mock state.
+  await waitForActionComplete();
+
   // Execute the reset command via the app's JavaScript context
   // Return the promise so WebDriver waits for the Tauri IPC call to complete.
   const resetError = await browser.execute(async () => {
@@ -719,9 +706,15 @@ export async function waitForDialog(selector: string = '[role="dialog"]', timeou
   return await $(selector) as unknown as WebdriverIO.Element;
 }
 
+/** A fresh WebView2 process can take over 10 seconds to return its first title on Windows CI. */
+export async function waitForDesktopLaunch(): Promise<void> {
+  await switchToMainWindow(30_000);
+  await waitForAppReady();
+}
+
 /** Switch to the primary application WebView. */
-export async function switchToMainWindow(): Promise<void> {
-  await switchToWindowByTitle("WSL UI");
+export async function switchToMainWindow(timeout?: number): Promise<void> {
+  await switchToWindowByTitle("WSL UI", timeout);
 }
 
 /** Request native main-window focus before opening or dismissing a popup. */
@@ -733,6 +726,8 @@ export async function focusMainWindow(): Promise<void> {
       .then(() => null).catch((error: unknown) => String(error));
   }) as string | null;
   if (focusError) throw new Error(`Failed to focus main window: ${focusError}`);
+  // Windows can leave keyboard focus with another process until the first
+  // click. The menu helper checks native popup focus after that interaction.
 }
 
 /** Switch to the persistent Quick Actions popup WebView. */
@@ -758,16 +753,14 @@ export async function waitForQuickActionsClosed(distroName: string, timeout = 30
   }, { timeout, timeoutMsg: "Quick actions popup did not close" });
 }
 
-async function switchToWindowByTitle(expectedTitle: string): Promise<void> {
-  const windowHandles = await browser.getWindowHandles();
-  for (const windowHandle of windowHandles) {
-    await browser.switchToWindow(windowHandle);
-    const windowTitle = await browser.getTitle().catch(() => "");
-    if (windowTitle === expectedTitle) {
-      return;
-    }
-  }
-  throw new Error(`Unable to find WebView window titled '${expectedTitle}'`);
+async function switchToWindowByTitle(expectedTitle: string, timeout = 10_000): Promise<void> {
+  // EdgeDriver can expose a blank WebView before it navigates. Re-enumerate
+  // handles because the popup may also be created during this wait.
+  await browser.waitUntil(() => selectWebView(browser, expectedTitle), {
+    timeout,
+    interval: 100,
+    timeoutMsg: `Unable to find WebView window titled '${expectedTitle}'`,
+  });
 }
 
 /**

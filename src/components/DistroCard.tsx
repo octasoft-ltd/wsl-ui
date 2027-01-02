@@ -1,15 +1,17 @@
-import { useState, memo } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Distribution } from "../types/distribution";
 import { formatBytes, INSTALL_SOURCE_COLORS } from "../types/distribution";
 import { useDistroStore } from "../store/distroStore";
 import { useResourceStore } from "../store/resourceStore";
+import { sameKeepAliveTarget, useSettingsStore } from "../store/settingsStore";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DistroInfoDialog } from "./DistroInfoDialog";
 import { NoRdpDetectedDialog } from "./NoRdpDetectedDialog";
 import { QuickActionsMenu } from "./QuickActionsMenu";
 import { IconButton } from "./ui/Button";
 import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon } from "./icons";
+import { DistroCardHeading } from "./DistroCardHeading";
 
 interface DistroCardProps {
   distro: Distribution;
@@ -20,6 +22,14 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   const { t } = useTranslation("dashboard");
   const { startDistro, stopDistro, deleteDistro, openTerminal, openRemoteDesktop, actionInProgress, compactingDistro } = useDistroStore();
   const { getDistroResources } = useResourceStore();
+  const setKeepAliveDistro = useSettingsStore((s) => s.setKeepAliveDistro);
+  const keepAliveEnabled = useSettingsStore((s) =>
+    s.settings.keepAliveDistroIds.some((id) => id.toLowerCase() === distro.id?.toLowerCase()) ||
+    s.settings.keepAliveDistros.some((name) => name.toLowerCase() === distro.name.toLowerCase())
+  );
+  const keepAlivePending = useSettingsStore((s) =>
+    s.keepAlivePending.some((target) => sameKeepAliveTarget(target, distro))
+  );
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
   const [showNoRdpDialog, setShowNoRdpDialog] = useState(false);
@@ -52,7 +62,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   };
 
   const confirmDelete = () => {
-    deleteDistro(distro.name);
+    deleteDistro(distro.name, distro.id);
     setShowDeleteConfirm(false);
   };
 
@@ -67,7 +77,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
     <>
       <div
         data-testid={`distro-card-${distro.name}`}
-        className={`module-card p-4 animate-fade-slide-in ${staggerClass} ${isCompacting ? 'opacity-75' : ''}`}
+        className={`module-card @container flex min-w-0 flex-col p-4 lg:max-xl:p-3 animate-fade-slide-in ${staggerClass} ${isCompacting ? 'opacity-75' : ''}`}
       >
         {/* Badges row: WSL (left) + Primary + State (right) */}
         <div className="flex items-center justify-between mb-3">
@@ -126,34 +136,16 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
           </div>
         </div>
 
-        {/* Distro name and info */}
-        <div className="flex items-center gap-3 mb-4">
-          {/* Status indicator with pulsing ring */}
-          <div className={`status-indicator ${isRunning ? 'running' : ''}`}>
-            <div
-              className={`w-3 h-3 rounded-full transition-all ${
-                isRunning
-                  ? "bg-theme-status-running shadow-lg shadow-[rgba(var(--status-running-rgb),0.5)]"
-                  : "bg-theme-status-stopped"
-              }`}
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h3 className="font-semibold text-theme-text-primary text-lg break-words">
-              {distro.name}
-            </h3>
-            <p className="text-xs font-mono text-theme-text-muted mt-0.5">
-              {distro.osInfo ? (
-                <span className="text-theme-text-secondary">{distro.osInfo}</span>
-              ) : (
-                <span>WSL {distro.version}</span>
-              )}
-            </p>
-          </div>
-        </div>
+        <DistroCardHeading
+          distro={distro}
+          enabled={keepAliveEnabled}
+          pending={keepAlivePending}
+          disabled={isDisabled}
+          onToggle={() => setKeepAliveDistro(distro.name, distro.id, !keepAliveEnabled)}
+        />
 
         {/* Telemetry section */}
-        <div className="grid grid-cols-3 gap-4 mb-4 p-2.5 bg-theme-bg-primary/50 rounded-lg border border-theme-border-primary">
+        <div className="grid grid-cols-3 gap-4 mt-auto mb-4 p-2.5 bg-theme-bg-primary/50 rounded-lg border border-theme-border-primary">
           {/* Disk */}
           <div className="text-center">
             <span className="data-label block mb-1">{t('common:label.disk')}</span>
@@ -180,12 +172,12 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
         </div>
 
         {/* Action buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 @xs:gap-2">
           <button
             onClick={handleToggle}
             disabled={isDisabled}
             data-testid={isRunning ? "stop-button" : "start-button"}
-            className={`btn-cyber flex-1 px-4 py-2.5 text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`btn-cyber flex-1 px-2 @xs:px-4 py-2.5 text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
               isRunning
                 ? "bg-[rgba(var(--status-warning-rgb),0.1)] text-theme-status-warning border border-[rgba(var(--status-warning-rgb),0.3)] hover:bg-[rgba(var(--status-warning-rgb),0.2)] hover:shadow-lg hover:shadow-[rgba(var(--status-warning-rgb),0.1)]"
                 : "bg-[rgba(var(--status-running-rgb),0.1)] text-theme-status-running border border-[rgba(var(--status-running-rgb),0.3)] hover:bg-[rgba(var(--status-running-rgb),0.2)] hover:shadow-lg hover:shadow-[rgba(var(--status-running-rgb),0.1)]"
@@ -226,7 +218,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             data-testid="rdp-button"
           />
 
-          <QuickActionsMenu distro={distro} disabled={isDisabled} />
+          <QuickActionsMenu distro={distro} disabled={isDisabled || keepAlivePending} />
 
           <IconButton
             icon={<TrashIcon size="sm" />}
@@ -234,11 +226,10 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             variant="danger"
             className="btn-cyber"
             onClick={handleDelete}
-            disabled={isDisabled}
+            disabled={isDisabled || keepAlivePending}
             data-testid="delete-button"
           />
         </div>
-
       </div>
 
       <ConfirmDialog

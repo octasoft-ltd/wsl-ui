@@ -35,7 +35,7 @@ Fix bugs or implement new features by submitting a pull request.
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 26 (see `.node-version`); Node 24 remains tested as a fallback
+- [Node.js](https://nodejs.org/) 26.12.1 or later on the 26.x line (see `.node-version`). CI also tests 24.22.1 or later on the 24.x line.
 - [Rust](https://rustup.rs/) latest stable
 - [Tauri CLI](https://tauri.app/v1/guides/getting-started/prerequisites)
 - Windows (the app must be built on Windows, not inside WSL)
@@ -260,11 +260,24 @@ npm run test:coverage
 
 ### E2E Tests
 
-```bash
-# Build the app first
-npm run tauri build -- --debug
+Quit WSL UI before running desktop tests on Windows. The runner starts a fresh
+copy of the app with mock WSL and an isolated profile. Leave the test window in
+the foreground. Switching apps dismisses native menus during a test.
 
-# Run E2E tests in mock mode
+```powershell
+npm run tauri:build:debug
+npm run test:e2e:smoke
+```
+
+Pull requests run the same smoke tests. They check dashboard layout and help,
+Keep running, popup scaling and language changes, close and restart behavior,
+and recovery from failed writes and damaged preferences. To add a smoke test,
+include `@smoke` in its Mocha title and its spec in `suites.smoke` in
+`wdio.conf.ts`.
+
+For the complete desktop suite, select **Run E2E tests** in the CI workflow or run
+
+```powershell
 npm run test:e2e:dev
 ```
 

@@ -492,16 +492,17 @@ This is a WebDriver/tauri-driver infrastructure issue. The error occurs when:
 2. Confirm `tauri-driver` is installed:
    ```powershell
    Get-Command tauri-driver
-   tauri-driver --version
+   tauri-driver --help
    ```
 
-3. Check if port 4444 is in use:
-   ```cmd
-   netstat -ano | findstr :4444
+3. Check which sessions are using the WebDriver ports.
+   ```powershell
+   Get-NetTCPConnection -LocalPort 4444,4445 -State Listen -ErrorAction SilentlyContinue |
+     Select-Object LocalAddress, LocalPort, OwningProcess
    ```
 
 ### Solution
-**Kill all related processes and retry:**
+**Check for a stale test session**
 
 If `tauri-driver` is missing, install it first:
 
@@ -509,20 +510,12 @@ If `tauri-driver` is missing, install it first:
 cargo install tauri-driver --locked
 ```
 
-1. Kill any running app instances:
-   ```cmd
-   taskkill /F /IM wsl-ui.exe
-   ```
-
-2. Kill tauri-driver and msedgedriver:
-   ```cmd
-   taskkill /F /IM tauri-driver.exe
-   taskkill /F /IM msedgedriver.exe
-   ```
+1. Exit the app through its tray menu and wait for any other test run to finish.
+2. If a port is still in use, inspect the owning process and its command line in Task Manager. End only a session you recognize as a leftover from your test run.
 
 3. Wait a few seconds for ports to clear, then retry the tests:
    ```cmd
-   npm run test:e2e:dev -- --spec src/test/e2e/specs/your-test.spec.ts
+   npm run test:e2e -- --spec src/test/e2e/specs/your-test.spec.ts
    ```
 
 4. If the driver reports that the target window closed, rebuild the debug binary before retrying. E2E tests use the debug executable:
@@ -532,7 +525,8 @@ cargo install tauri-driver --locked
    Confirm that `src-tauri\target\debug\wsl-ui.exe` has a current modified time, then rerun the individual spec.
 
 **If the issue persists:**
-- Update msedgedriver to match your Edge browser version
+- Quick Actions tests need an unlocked, interactive Windows desktop where the app can receive foreground focus. On a busy or locked desktop, use the CI workflow with **Run E2E tests** enabled.
+- Match msedgedriver to the installed WebView2 runtime. The standalone Edge browser may be on a different version.
 - Download from: https://developer.microsoft.com/en-us/microsoft-edge/tools/webdriver/
 - Place the executable in the project root
 
@@ -1638,6 +1632,18 @@ The `rust-tests` CI job now builds the ARM64 app after the Rust tests on `window
 - `.github/workflows/e2e.yml`: install the ARM64 Rust target and compile the app after the existing app and core tests.
 
 ---
+
+## A distribution stops shortly after Start
+
+If a distribution goes offline after about 15 seconds, open its card, enable **Keep running** and click **Launch**. The startup command finishes quickly and WSL may stop the distribution once the last client exits. The switch holds one hidden session per selected distribution while the app is running. It leaves global idle timeouts unchanged. The distribution needs a working `/bin/sh` and `sleep`.
+
+If it still stops, check the WSL UI log for a keep-alive error. Confirm the name in `wsl --list --verbose`. A stopped distribution stays stopped when you enable the switch or reopen WSL UI.
+
+If the switch reports a registration error, refresh the list after installation or renaming finishes. The switch uses WSL's registration ID, so a new distribution with a reused name starts with the switch off.
+
+If WSL UI cannot save the choice, check free space and write access to your [active settings file](USER-GUIDE.md#back-up-wsl-ui-settings). An unsuccessful enable releases any session it just created. An unsuccessful disable leaves the original setting in effect. Choose **Quit** to release all hidden sessions immediately. If deletion succeeded but cleanup failed, the unused ID cannot enable a different distribution.
+
+If WSL UI cannot read or parse an existing `settings.json`, it starts with defaults. Saving settings, renaming and deleting distributions are blocked until the app can read your choices. Quit WSL UI and copy the original file to a safe location. Check its permissions and JSON syntax or restore your backup, then restart the app. To start over, move the original file aside while WSL UI is closed.
 
 ## Template for New Issues
 

@@ -28,6 +28,8 @@
   },
   "loading": "Wczytywanie dostępnych dystrybucji...",
   "empty": "Brak dostępnych dystrybucji",
+  "catalogLoadFailed": "Nie udało się wczytać katalogu dystrybucji",
+  "catalogRetryHint": "Sprawdź połączenie sieciowe i włączone źródła dystrybucji, a następnie spróbuj ponownie. Aby sprawdzić katalog WSL, możesz też wykonać polecenie wsl --list --online w programie PowerShell.",
   "install": "Zainstaluj",
   "useUrl": "Użyj URL",
   "useImage": "Użyj obrazu",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "Niestandardowy URL",
-    "description": "Wprowadź bezpośredni link do archiwum rootfs"
+    "description": "Wprowadź bezpośredni link do archiwum rootfs",
+    "invalid": "„{{url}}” nie jest prawidłowym adresem URL. Wprowadź pełny adres http(s) archiwum tar z systemem plików rootfs."
   },
   "customImage": {
     "label": "Obraz niestandardowy",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" jest już zainstalowana",
   "progress": {
-    "installingStore": "Instalowanie z Microsoft Store...",
+    "installingWsl": "Pobieranie i instalowanie za pomocą WSL…",
+    "nativeInstallDetails": "Upłynęło: {{elapsed}}. W tym oknie nie widać postępu pobierania przez WSL. Pobieranie dużych obrazów może potrwać kilka minut.",
     "success": "Zainstalowano pomyślnie!",
     "downloading": "Pobieranie: {{percent}}% ({{downloaded}} / {{total}})",
     "importing": "Importowanie do WSL...",
@@ -64,6 +68,8 @@
   "catalogLoadError": "Nie udało się wczytać katalogu",
   "catalogNoMatch": "Żadna dystrybucja nie pasuje do \"{{query}}\"",
   "catalogVersionCount_one": "{{count}} wersja dostępna",
+  "catalogVersionCount_few": "{{count}} dostępne wersje",
+  "catalogVersionCount_many": "{{count}} dostępnych wersji",
   "catalogVersionCount_other": "{{count}} wersji dostępnych",
   "catalogCacheInfo": "Katalog zapisany w pamięci podręcznej {{date}} o {{time}}",
   "errorNoDistro": "Wybierz dystrybucję",

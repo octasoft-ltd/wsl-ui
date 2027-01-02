@@ -17,11 +17,49 @@ import {
   captureDistroStates,
   verifyAfterStart,
   verifyAfterDelete,
+  safeRefresh,
+  waitForAppReady,
 } from "../utils";
 import { setupHooks, isElementDisplayed } from "../base";
 
 describe("Distribution Actions", () => {
   setupHooks.standard();
+
+  it("@smoke remembers Keep running without starting a stopped distribution", async () => {
+    const toggle = (name: string) =>
+      $(selectors.distroCardByName(name)).$('[data-testid="keep-alive-toggle"]');
+    const original = await toggle("Debian").getAttribute("aria-checked");
+    const other = await toggle("Ubuntu").getAttribute("aria-checked");
+    if (original === null || other === null) throw new Error("Keep running switch is missing aria-checked");
+    const setEnabled = async (enabled: boolean) => {
+      const button = toggle("Debian");
+      await button.waitForClickable();
+      if (await button.getAttribute("aria-checked") !== String(enabled)) await button.click();
+      await expect(button).toHaveAttribute("aria-checked", String(enabled));
+      await expect(button).toHaveAttribute("aria-busy", "false");
+    };
+    try {
+      await setEnabled(false);
+      await setEnabled(true);
+      await waitForDistroState("Debian", "OFFLINE");
+      await safeRefresh();
+      await waitForAppReady();
+      await expect(toggle("Debian")).toHaveAttribute("aria-checked", "true");
+      await expect(toggle("Ubuntu")).toHaveAttribute("aria-checked", other);
+      await waitForDistroState("Debian", "OFFLINE");
+      await $(selectors.distroCardByName("Debian")).$(selectors.startButton).click();
+      await waitForDistroState("Debian", "ONLINE");
+      await $(selectors.distroCardByName("Debian")).$(selectors.stopButton).click();
+      await waitForDistroState("Debian", "OFFLINE");
+      await expect(toggle("Debian")).toHaveAttribute("aria-checked", "true");
+      await $(selectors.distroCardByName("Debian")).$(selectors.startButton).click();
+      await waitForDistroState("Debian", "ONLINE");
+      await setEnabled(false);
+      await waitForDistroState("Debian", "ONLINE");
+    } finally {
+      await setEnabled(original === "true");
+    }
+  });
 
   describe("Start Distribution", () => {
     it("should start a stopped distribution", async () => {

@@ -4,6 +4,7 @@ use crate::wsl::executor::wsl_executor;
 use configparser::ini::Ini;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -160,6 +161,12 @@ pub struct AppSettings {
     /// Whether user has completed at least one distro installation
     #[serde(default)]
     pub has_completed_first_install: bool,
+    /// Names used by the dashboard and older settings files. New choices
+    /// are persisted by registration ID, so a name can safely be reused.
+    #[serde(default)]
+    pub keep_alive_distros: Vec<String>,
+    #[serde(default)]
+    pub keep_alive_distro_ids: Vec<String>,
 }
 
 /// WSL2 Global Configuration (.wslconfig)
@@ -214,7 +221,8 @@ pub struct WslConf {
 }
 
 lazy_static::lazy_static! {
-    static ref SETTINGS: Mutex<AppSettings> = Mutex::new(load_or_create_settings());
+    static ref SETTINGS: Mutex<Result<AppSettings, String>> =
+        Mutex::new(load_or_create_settings(&get_config_file(CONFIG_FILE_SETTINGS)));
 }
 
 /// Get default settings from embedded JSON
@@ -223,54 +231,63 @@ fn get_default_settings() -> AppSettings {
         .expect("Failed to parse embedded default-settings.json - this is a bug")
 }
 
-/// Load settings from file, or create from defaults if not exists
-fn load_or_create_settings() -> AppSettings {
-    let path = get_config_file(CONFIG_FILE_SETTINGS);
-
-    if path.exists() {
-        // Try to load existing settings
-        match fs::read_to_string(&path) {
-            Ok(content) => {
-                match serde_json::from_str(&content) {
-                    Ok(settings) => return settings,
-                    Err(e) => {
-                        eprintln!("Warning: Failed to parse settings.json: {}. Using defaults.", e);
-                    }
-                }
+/// Default only for a missing file. On a read or parse error the app can
+/// start with defaults, but must not overwrite the original on a later save.
+fn load_or_create_settings(path: &std::path::Path) -> Result<AppSettings, String> {
+    let preserve = |error: String| {
+        let message = format!(
+            "Could not load settings.json ({error}). Repair or restore the file and restart WSL UI before saving settings, renaming or deleting a distribution."
+        );
+        log::warn!("{message}");
+        message
+    };
+    match fs::read_to_string(path) {
+        Ok(content) => serde_json::from_str(&content).map_err(|e| preserve(e.to_string())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let defaults = get_default_settings();
+            if let Err(e) = save_settings_to_file(path, &defaults) {
+                log::warn!("Failed to create settings.json: {e}");
             }
-            Err(e) => {
-                eprintln!("Warning: Failed to read settings.json: {}. Using defaults.", e);
-            }
+            Ok(defaults)
         }
+        Err(e) => Err(preserve(e.to_string())),
     }
-
-    // Create settings file from defaults
-    let defaults = get_default_settings();
-    if let Err(e) = save_settings_to_file(&defaults) {
-        eprintln!("Warning: Failed to create settings.json: {}", e);
-    }
-    defaults
 }
 
-/// Save settings to file
-fn save_settings_to_file(settings: &AppSettings) -> Result<(), String> {
-    let path = get_config_file(CONFIG_FILE_SETTINGS);
+fn save_settings_to_file(path: &std::path::Path, settings: &AppSettings) -> Result<(), String> {
     let content = serde_json::to_string_pretty(settings)
         .map_err(|e| format!("Failed to serialize settings: {}", e))?;
 
-    fs::write(&path, content).map_err(|e| format!("Failed to write settings file: {}", e))
+    replace_settings(path, |file| file.write_all(content.as_bytes()))
+        .map_err(|e| format!("Failed to write settings file: {}", e))
 }
 
-/// Get current settings
-pub fn get_settings() -> AppSettings {
+/// Write a complete file beside the current one before replacing it. A short
+/// write (for example, disk full) must not truncate the last saved choices.
+fn replace_settings(
+    path: &std::path::Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    let directory = path.parent().ok_or_else(|| io::Error::other("Missing settings directory"))?;
+    let mut temp = tempfile::NamedTempFile::new_in(directory)?;
+    write(temp.as_file_mut())?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|err| err.error)?;
+    Ok(())
+}
+
+/// Use the load result when a registration change may need to migrate a
+/// saved choice. Fallback defaults cannot establish that no choice exists.
+pub(crate) fn try_get_settings() -> Result<AppSettings, String> {
     SETTINGS
         .lock()
-        .map(|guard| guard.clone())
-        .unwrap_or_else(|poisoned| {
-            // If mutex is poisoned, log warning and return settings from the poisoned lock
-            eprintln!("Warning: Settings mutex was poisoned, recovering");
-            poisoned.into_inner().clone()
-        })
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// The dashboard can still start when preferences need repair.
+pub fn get_settings() -> AppSettings {
+    try_get_settings().unwrap_or_else(|_| get_default_settings())
 }
 
 /// Get current WSL timeout configuration
@@ -344,21 +361,30 @@ pub fn get_default_distro_path(name: &str) -> String {
     format!(r"{}\{}", base, name)
 }
 
-/// Save settings
-pub fn save_settings(settings: AppSettings) -> Result<(), String> {
-    save_settings_to_file(&settings)?;
-    match SETTINGS.lock() {
-        Ok(mut guard) => {
-            *guard = settings;
-            Ok(())
-        }
-        Err(poisoned) => {
-            // Recover from poisoned mutex by replacing the value
-            eprintln!("Warning: Settings mutex was poisoned, recovering");
-            *poisoned.into_inner() = settings;
-            Ok(())
-        }
-    }
+/// The dashboard and rename/delete handlers own keep-alive choices. A general
+/// settings form may predate those changes, so merge it under the same lock.
+pub fn save_settings(mut settings: AppSettings) -> Result<(), String> {
+    mutate_settings(|current| {
+        settings.keep_alive_distros = std::mem::take(&mut current.keep_alive_distros);
+        settings.keep_alive_distro_ids = std::mem::take(&mut current.keep_alive_distro_ids);
+        *current = settings;
+    }).map(|_| ())
+}
+
+/// Modify the current settings in place under the settings lock, then persist
+/// the result. Use this instead of a read-copy-save sequence so concurrent
+/// updates cannot overwrite each other.
+pub fn mutate_settings<F>(mutate: F) -> Result<AppSettings, String>
+where
+    F: FnOnce(&mut AppSettings),
+{
+    let mut guard = SETTINGS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let current = guard.as_mut().map_err(|error| error.clone())?;
+    let mut next = current.clone();
+    mutate(&mut next);
+    save_settings_to_file(&get_config_file(CONFIG_FILE_SETTINGS), &next)?;
+    *current = next.clone();
+    Ok(next)
 }
 
 /// Get the .wslconfig file path
@@ -577,7 +603,8 @@ pub fn read_wsl_conf(distro_name: &str, id: Option<&str>) -> Result<WslConf, Str
     let running = running_distribution_names_for_wsl_conf()?;
     ensure_wsl_conf_readable(distro_name, &running)?;
 
-    let output = wsl_executor().exec(distro_name, id, "cat /etc/wsl.conf")
+    let output = wsl_executor()
+        .exec_if_running(distro_name, id, "cat /etc/wsl.conf", get_timeout_config().quick_secs)
         .map_err(|e| format!("Failed to read wsl.conf: {}", e))?;
 
     if !output.success {
@@ -612,7 +639,8 @@ systemd=true
     let running = running_distribution_names_for_wsl_conf()?;
     ensure_wsl_conf_readable(distro_name, &running)?;
 
-    let output = wsl_executor().exec(distro_name, id, "cat /etc/wsl.conf")
+    let output = wsl_executor()
+        .exec_if_running(distro_name, id, "cat /etc/wsl.conf", get_timeout_config().quick_secs)
         .map_err(|e| format!("Failed to read wsl.conf: {}", e))?;
 
     if !output.success {
@@ -909,6 +937,36 @@ fn merge_ini_settings(existing: &str, updates: &str, managed: &[(&str, &[&str])]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_settings_file_is_initialized() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        load_or_create_settings(&path).unwrap();
+        assert!(serde_json::from_slice::<AppSettings>(&fs::read(&path).unwrap()).is_ok());
+        for original in [b"{truncated".as_slice(), b"\xff"] {
+            fs::write(&path, original).unwrap();
+            assert!(load_or_create_settings(&path).is_err());
+            assert_eq!(fs::read(&path).unwrap(), original);
+        }
+        assert!(load_or_create_settings(folder.path()).is_err());
+    }
+
+    #[test]
+    fn partial_settings_write_preserves_previous_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        replace_settings(&path, |file| file.write_all(b"previous")).unwrap();
+        let failure = replace_settings(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("Disk full"))
+        });
+        assert!(failure.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"previous");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+        replace_settings(&path, |file| file.write_all(b"next")).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"next");
+    }
 
     #[test]
     fn test_path_expansion_preserves_undefined_variables() {

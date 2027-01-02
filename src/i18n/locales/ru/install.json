@@ -28,6 +28,8 @@
   },
   "loading": "Загрузка доступных дистрибутивов...",
   "empty": "Нет доступных дистрибутивов",
+  "catalogLoadFailed": "Не удалось загрузить каталог дистрибутивов",
+  "catalogRetryHint": "Проверьте сетевое подключение и включённые источники дистрибутивов, затем повторите попытку. Чтобы проверить каталог WSL, можно также выполнить wsl --list --online в PowerShell.",
   "install": "Установить",
   "useUrl": "Использовать URL",
   "useImage": "Использовать образ",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "Пользовательский URL",
-    "description": "Введите прямую ссылку на архив rootfs"
+    "description": "Введите прямую ссылку на архив rootfs",
+    "invalid": "«{{url}}» — недопустимый URL. Введите полную ссылку http(s) на tar-архив rootfs."
   },
   "customImage": {
     "label": "Пользовательский образ",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" уже установлен",
   "progress": {
-    "installingStore": "Установка из Microsoft Store...",
+    "installingWsl": "Загрузка и установка с помощью WSL…",
+    "nativeInstallDetails": "Прошло: {{elapsed}}. В этом окне не отображается ход загрузки через WSL. Загрузка больших образов может занять несколько минут.",
     "success": "Успешно установлен!",
     "downloading": "Загрузка: {{percent}}% ({{downloaded}} / {{total}})",
     "importing": "Импорт в WSL...",
@@ -64,6 +68,8 @@
   "catalogLoadError": "Не удалось загрузить каталог",
   "catalogNoMatch": "Нет дистрибутивов, соответствующих \"{{query}}\"",
   "catalogVersionCount_one": "{{count}} версия доступна",
+  "catalogVersionCount_few": "Доступно {{count}} версии",
+  "catalogVersionCount_many": "Доступно {{count}} версий",
   "catalogVersionCount_other": "{{count}} версий доступно",
   "catalogCacheInfo": "Каталог кэширован {{date}} в {{time}}",
   "errorNoDistro": "Выберите дистрибутив",

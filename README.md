@@ -38,6 +38,7 @@ system language, or you can switch manually from the settings.
 | French | Français |
 | German | Deutsch |
 | Hindi | हिन्दी |
+| Italian | Italiano |
 | Japanese | 日本語 |
 | Korean | 한국어 |
 | Polish | Polski |
@@ -45,6 +46,7 @@ system language, or you can switch manually from the settings.
 | Russian | Русский |
 | Spanish | Español |
 | Turkish | Türkçe |
+| Ukrainian | Українська |
 
 Don't see your language?
 [Open an issue](https://github.com/octasoft-ltd/wsl-ui/issues) to request it.
@@ -67,7 +69,7 @@ trust step. Packages ending `_store.msix` are unsigned and intended for Store su
 
 ### From Source
 
-**Prerequisites:** [Node.js](https://nodejs.org/) 26 (Node 24 remains a tested fallback),
+**Prerequisites:** [Node.js](https://nodejs.org/) 26.12.1+ (or 24.22.1+ on the 24.x line),
 [Rust](https://rustup.rs/), Windows (not WSL)
 
 ```bash

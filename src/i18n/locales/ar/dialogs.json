@@ -240,6 +240,7 @@
     "wholeDisk": "القرص بأكمله",
     "mountNameLabel": "اسم التركيب (اختياري)",
     "mountPointHint": "نقطة التركيب ستكون /mnt/wsl/{{name}}",
+    "mountPointAutomaticHint": "اتركه فارغًا لاستخدام اسم تحميل فريد ضمن ‎/mnt/wsl/‎.",
     "filesystemLabel": "نوع نظام الملفات",
     "advancedOptions": "خيارات متقدمة",
     "mountOptionsLabel": "خيارات التركيب",

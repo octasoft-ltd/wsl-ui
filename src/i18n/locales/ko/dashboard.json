@@ -25,6 +25,8 @@
   "card": {
     "suspend": "일시 중지",
     "launch": "시작",
+    "keepAlive": "계속 실행",
+    "keepAliveTooltip": "WSL UI가 열려 있는 동안 이 배포판의 숨겨진 WSL 세션을 유지합니다. 중지하거나 앱을 종료하면 해제됩니다",
     "openTerminal": "터미널 열기",
     "openRdp": "원격 데스크톱 열기",
     "quickActions": "빠른 작업",

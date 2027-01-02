@@ -82,6 +82,12 @@ pub struct DistroMetadata {
     pub import_path: Option<String>,
 }
 
+fn installed_now() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
+
 impl DistroMetadata {
     /// Create new metadata for a distribution
     pub fn new(distro_id: String, distro_name: String, install_source: InstallSource) -> Self {
@@ -89,7 +95,7 @@ impl DistroMetadata {
             distro_id,
             distro_name,
             install_source,
-            installed_at: chrono::Utc::now().to_rfc3339(),
+            installed_at: installed_now(),
             image_reference: None,
             download_url: None,
             catalog_entry: None,
@@ -104,7 +110,7 @@ impl DistroMetadata {
             distro_id,
             distro_name,
             install_source: InstallSource::Clone,
-            installed_at: chrono::Utc::now().to_rfc3339(),
+            installed_at: installed_now(),
             image_reference: None,
             download_url: None,
             catalog_entry: None,
@@ -119,7 +125,7 @@ impl DistroMetadata {
             distro_id,
             distro_name,
             install_source: InstallSource::Import,
-            installed_at: chrono::Utc::now().to_rfc3339(),
+            installed_at: installed_now(),
             image_reference: None,
             download_url: None,
             catalog_entry: None,
@@ -645,7 +651,9 @@ pub fn delete_metadata_by_name(name: &str) -> Result<(), String> {
 /// Get the GUID for a distribution by name (utility for callers that only have the name)
 pub fn get_distro_id_by_name(name: &str) -> Option<String> {
     let registry_info = resource_monitor().get_all_distro_registry_info();
-    registry_info.get(name).map(|info| info.id.clone())
+    registry_info.into_iter()
+        .find(|(registered, _)| registered.eq_ignore_ascii_case(name))
+        .map(|(_, info)| info.id)
 }
 
 // === Mock Data ===
@@ -727,6 +735,10 @@ mod tests {
         );
 
         assert_eq!(metadata.install_source, InstallSource::Clone);
+        assert!(time::OffsetDateTime::parse(
+            &metadata.installed_at,
+            &time::format_description::well_known::Rfc3339,
+        ).is_ok());
         assert_eq!(metadata.cloned_from, Some("{source-guid}".to_string()));
 
         let json = serde_json::to_string_pretty(&metadata).unwrap();

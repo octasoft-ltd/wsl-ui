@@ -28,6 +28,8 @@
   },
   "loading": "利用可能なディストリビューションを読み込み中...",
   "empty": "利用可能なディストリビューションがありません",
+  "catalogLoadFailed": "ディストリビューションのカタログを読み込めませんでした",
+  "catalogRetryHint": "ネットワーク接続と有効なディストリビューションソースを確認し、もう一度お試しください。PowerShell で wsl --list --online を実行して WSL カタログを確認することもできます。",
   "install": "インストール",
   "useUrl": "URL を使用",
   "useImage": "イメージを使用",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "カスタム URL",
-    "description": "rootfs tarball への直接リンクを入力"
+    "description": "rootfs tarball への直接リンクを入力",
+    "invalid": "「{{url}}」は有効な URL ではありません。rootfs の tar アーカイブへの完全な http(s) リンクを入力してください。"
   },
   "customImage": {
     "label": "カスタムイメージ",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" は既にインストールされています",
   "progress": {
-    "installingStore": "Microsoft Store からインストール中...",
+    "installingWsl": "WSL でダウンロードしてインストール中…",
+    "nativeInstallDetails": "経過時間: {{elapsed}}。このウィンドウには WSL のダウンロードの進行状況が表示されません。大きなイメージには数分かかることがあります。",
     "success": "インストールが完了しました！",
     "downloading": "ダウンロード中：{{percent}}%（{{downloaded}} / {{total}}）",
     "importing": "WSL にインポート中...",

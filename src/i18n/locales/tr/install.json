@@ -28,6 +28,8 @@
   },
   "loading": "Kullanılabilir dağıtımlar yükleniyor...",
   "empty": "Kullanılabilir dağıtım yok",
+  "catalogLoadFailed": "Dağıtım kataloğu yüklenemedi",
+  "catalogRetryHint": "Ağ bağlantınızı ve etkin dağıtım kaynaklarını kontrol edip yeniden deneyin. WSL kataloğunu kontrol etmek için PowerShell’de wsl --list --online komutunu da çalıştırabilirsiniz.",
   "install": "Yükle",
   "useUrl": "URL Kullan",
   "useImage": "Kalıbı Kullan",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "Özel URL",
-    "description": "Bir rootfs arşivine doğrudan bağlantı girin"
+    "description": "Bir rootfs arşivine doğrudan bağlantı girin",
+    "invalid": "“{{url}}” geçerli bir URL değil. Bir rootfs tar arşivinin tam http(s) bağlantısını girin."
   },
   "customImage": {
     "label": "Özel Kalıp",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" zaten yüklü",
   "progress": {
-    "installingStore": "Microsoft Store'dan yükleniyor...",
+    "installingWsl": "WSL ile indiriliyor ve kuruluyor…",
+    "nativeInstallDetails": "Geçen süre: {{elapsed}}. WSL indirme ilerlemesi bu pencerede görüntülenemez. Büyük imajların indirilmesi birkaç dakika sürebilir.",
     "success": "Başarıyla yüklendi!",
     "downloading": "İndiriliyor: {{percent}}% ({{downloaded}} / {{total}})",
     "importing": "WSL'ye içe aktarılıyor...",

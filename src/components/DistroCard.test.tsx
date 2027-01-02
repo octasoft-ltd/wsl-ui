@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { DistroCard } from './DistroCard';
+import { DistroList } from './DistroList';
 import { useDistroStore } from '../store/distroStore';
 import { useResourceStore } from '../store/resourceStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { DEFAULT_SETTINGS } from '../types/settings';
 import type { Distribution } from '../types/distribution';
 
 // Mock the stores
@@ -23,6 +26,7 @@ describe('DistroCard', () => {
   const mockStopDistro = vi.fn();
   const mockDeleteDistro = vi.fn();
   const mockGetDistroResources = vi.fn();
+  const mockToggle = vi.fn().mockResolvedValue(undefined);
 
   const runningDistro: Distribution = {
     name: 'Ubuntu',
@@ -42,6 +46,7 @@ describe('DistroCard', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useSettingsStore.setState({ keepAlivePending: [], settings: DEFAULT_SETTINGS, setKeepAliveDistro: mockToggle });
     vi.mocked(useDistroStore).mockReturnValue({
       startDistro: mockStartDistro,
       stopDistro: mockStopDistro,
@@ -134,11 +139,30 @@ describe('DistroCard', () => {
       expect(screen.getByText(/Are you sure you want to delete "Ubuntu"/)).toBeInTheDocument();
     });
 
-    it('calls deleteDistro when confirmed', () => {
-      render(<DistroCard distro={runningDistro} />);
+    it.each(['confirmed-id', undefined])('uses the confirmed registration ID %s when deleting', (id) => {
+      render(<DistroCard distro={{ ...runningDistro, id }} />);
       fireEvent.click(screen.getByTitle('Delete distribution'));
       fireEvent.click(screen.getByText('Delete'));
-      expect(mockDeleteDistro).toHaveBeenCalledWith('Ubuntu');
+      expect(mockDeleteDistro).toHaveBeenCalledWith('Ubuntu', id);
+    });
+
+    it('closes the old confirmation when a new registration reuses a card name', () => {
+      const showRegistration = (id: string) => vi.mocked(useDistroStore).mockReturnValue({
+        distributions: [{ ...stoppedDistro, id }],
+        isLoading: false,
+        deleteDistro: mockDeleteDistro,
+      } as unknown as ReturnType<typeof useDistroStore.getState>);
+      showRegistration('original');
+      const { rerender } = render(<DistroList />);
+      fireEvent.click(screen.getByTitle('Delete distribution'));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      showRegistration('replacement');
+      rerender(<DistroList />);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockDeleteDistro).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTitle('Delete distribution'));
+      fireEvent.click(screen.getByTestId('dialog-confirm-button'));
+      expect(mockDeleteDistro).toHaveBeenCalledExactlyOnceWith('Debian', 'replacement');
     });
 
     it('closes dialog when cancelled', () => {
@@ -149,7 +173,145 @@ describe('DistroCard', () => {
     });
   });
 
+  describe('Distribution name', () => {
+    it('leaves a name that fits as a plain heading', () => {
+      render(<DistroCard distro={runningDistro} />);
+      const title = screen.getByRole('heading', { name: runningDistro.name });
+      expect(title.querySelector('button')).toBeNull();
+      fireEvent.pointerEnter(title);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('reveals a clipped name on hover, focus and tap and closes when it fits again', () => {
+      const name = 'DebianBookwormDevelopmentEnvironmentForProductionDataEngineering';
+      const scroll = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(520);
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(180);
+      let resize: () => void;
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resize = callback; }
+        observe() {}
+        disconnect() {}
+      });
+      try {
+        render(<DistroCard distro={{ ...stoppedDistro, name }} />);
+        const button = screen.getByRole('button', { name });
+        expect(button).not.toHaveAttribute('title');
+        expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+        fireEvent.pointerEnter(button);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(name);
+        fireEvent.pointerLeave(button);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+
+        fireEvent.focus(button);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(name);
+        fireEvent.keyDown(button, { key: 'Escape' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.blur(button);
+        fireEvent.click(button);
+        fireEvent.pointerLeave(button);
+        expect(screen.getByRole('tooltip')).toBeVisible();
+        fireEvent.pointerDown(document.body);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.click(button);
+        fireEvent.click(screen.getByTestId('keep-alive-help'));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/hidden WSL session/);
+        fireEvent.click(button);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(name);
+        width.mockReturnValue(560);
+        act(() => resize());
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        expect(screen.queryByRole('button', { name })).toBeNull();
+        expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+        expect(mockToggle).not.toHaveBeenCalled();
+        expect(mockStartDistro).not.toHaveBeenCalled();
+      } finally {
+        width.mockRestore();
+        scroll.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
+  describe('Keep running', () => {
+    it('explains the switch on hover or focus without changing the distribution', () => {
+      render(<DistroCard distro={stoppedDistro} />);
+      const help = screen.getByRole('button', { name: /keep running.*help/i });
+      const toggle = screen.getByRole('switch', { name: 'Keep running' });
+      expect(help).not.toHaveAttribute('title');
+      expect(toggle).toHaveAccessibleDescription(/hidden WSL session/);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      fireEvent.pointerEnter(help);
+      const tip = screen.getByRole('tooltip');
+      expect(tip).toHaveTextContent(/stop the distro or quit WSL UI/);
+      expect(toggle).toHaveAttribute('aria-describedby', tip.id);
+      expect(help).toHaveAttribute('aria-describedby', tip.id);
+      fireEvent.pointerLeave(help);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      fireEvent.focus(help);
+      expect(screen.getByRole('tooltip')).toBeVisible();
+      fireEvent.keyDown(help, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.blur(help);
+      fireEvent.focus(help);
+      fireEvent.blur(help);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(mockToggle).not.toHaveBeenCalled();
+      expect(mockStartDistro).not.toHaveBeenCalled();
+    });
+
+    it('keeps clicked help open until dismissed and links each card to its own hint', () => {
+      render(<><DistroCard distro={stoppedDistro} /><DistroCard distro={runningDistro} /></>);
+      const [first, second] = screen.getAllByRole('button', { name: /keep running.*help/i });
+      expect(first.getAttribute('aria-describedby')).not.toEqual(second.getAttribute('aria-describedby'));
+      fireEvent.pointerEnter(first);
+      fireEvent.focus(first);
+      fireEvent.click(first);
+      fireEvent.pointerLeave(first);
+      expect(screen.getByRole('tooltip')).toBeVisible();
+      fireEvent.click(first);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.click(second);
+      expect(screen.getByRole('tooltip').id).toEqual(second.getAttribute('aria-describedby'));
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(mockToggle).not.toHaveBeenCalled();
+    });
+
+    it('follows the same ID through rename, not a different distro reusing its name', () => {
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, keepAliveDistroIds: ['DEBIAN-ID'] } });
+      const distro = { ...stoppedDistro, id: 'debian-id' };
+      const { rerender } = render(<DistroCard distro={distro} />);
+      expect(screen.getByRole('switch')).toBeChecked();
+      fireEvent.click(screen.getByRole('switch'));
+      expect(mockToggle).toHaveBeenCalledWith('Debian', 'debian-id', false);
+      rerender(<DistroCard distro={{ ...distro, name: 'Renamed' }} />);
+      expect(screen.getByRole('switch')).toBeChecked();
+      rerender(<DistroCard distro={{ ...distro, id: 'replacement' }} />);
+      expect(screen.getByRole('switch')).not.toBeChecked();
+      fireEvent.click(screen.getByRole('switch'));
+      expect(mockToggle).toHaveBeenCalledWith('Debian', 'replacement', true);
+    });
+
+    it('shows a legacy choice and sends a missing ID for verification', () => {
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, keepAliveDistros: ['dEbian'] } });
+      render(<DistroCard distro={stoppedDistro} />);
+      expect(screen.getByRole('switch')).toBeChecked();
+      fireEvent.click(screen.getByRole('switch'));
+      expect(mockToggle).toHaveBeenCalledWith('Debian', undefined, false);
+    });
+  });
+
   describe('disabled state', () => {
+    it('prevents rename and deletion while this distribution is saving its switch', () => {
+      useSettingsStore.setState({ keepAlivePending: [{ name: 'debian', id: undefined }] });
+      render(<DistroCard distro={stoppedDistro} />);
+      expect(screen.getByRole('switch')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByTestId('quick-actions')).toBeDisabled();
+      expect(screen.getByTitle('Delete distribution')).toBeDisabled();
+    });
+
     it('disables buttons when actionInProgress is set', () => {
       vi.mocked(useDistroStore).mockReturnValue({
         startDistro: mockStartDistro,

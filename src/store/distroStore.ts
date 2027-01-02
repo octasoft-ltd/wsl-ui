@@ -8,6 +8,17 @@ import { runStartupAction } from "./startupActions";
 import { useNotificationStore } from "./notificationStore";
 import { parseError, logError, formatError } from "../utils/errors";
 import { logger, info, warn } from "../utils/logger";
+import { reloadSettings, type RegistrationChange } from "./settingsSync";
+import i18n from "../i18n";
+
+/** Reload once after an operation that can migrate or remove a legacy choice. */
+async function reloadSettingsAfterNameChange(change?: RegistrationChange) {
+  try {
+    await reloadSettings(change);
+  } catch (error) {
+    warn(`[distroStore] Failed to reload settings: ${error}`);
+  }
+}
 
 /** Result of opening remote desktop */
 export type RdpOpenResult = {
@@ -30,7 +41,7 @@ interface DistroStore {
   startDistro: (name: string, id?: string) => Promise<void>;
   /** Stop a distro. Resolves true on success, false if the stop failed (error is set on the store). */
   stopDistro: (name: string) => Promise<boolean>;
-  deleteDistro: (name: string) => Promise<void>;
+  deleteDistro: (name: string, id: string | undefined) => Promise<void>;
   /** Shut down all WSL. Resolves true on success, false if the shutdown failed (error is set on the store). */
   shutdownAll: () => Promise<boolean>;
   forceKillWsl: () => Promise<void>;
@@ -101,10 +112,13 @@ export const useDistroStore = create<DistroStore>((set, get) => ({
         return;
       }
 
-      // Merge with existing data to preserve diskSize, osInfo, and metadata (prevents UI flashing)
+      // A newly registered distro can reuse an old name. Neither cached
+      // details nor the old registration's Keep running choice transfer.
       const existingDistros = get().distributions;
+      const sameRegistration = (a: Distribution, b: Distribution) =>
+        a.name === b.name && a.id === b.id;
       const distributions = newDistributions.map((newDistro) => {
-        const existing = existingDistros.find((d) => d.name === newDistro.name);
+        const existing = existingDistros.find((d) => sameRegistration(d, newDistro));
         if (existing) {
           return {
             ...newDistro,
@@ -189,7 +203,7 @@ export const useDistroStore = create<DistroStore>((set, get) => ({
       // there is no need to re-fetch it on every poll cycle.
       const osInfoPromises = distrosMissingOsInfo.map(async (distro) => {
           try {
-            const osInfo = await wslService.getDistributionOsInfo(distro.name);
+            const osInfo = await wslService.getDistributionOsInfo(distro.name, distro.id);
 
             // Only update if:
             // 1. This fetch is still current
@@ -309,16 +323,26 @@ export const useDistroStore = create<DistroStore>((set, get) => ({
     }
   },
 
-  deleteDistro: async (name: string) => {
+  deleteDistro: async (name, id) => {
+    // Only the registration from the confirmed card may be unregistered.
+    const deletion = { kind: "delete", name, id } as const;
     set({ actionInProgress: `Deleting ${name}...` });
     try {
-      await wslService.deleteDistribution(name);
+      await wslService.deleteDistribution(name, id);
       // Note: Backend now automatically deletes metadata when distribution is deleted
       await get().fetchDistros();
+      await reloadSettingsAfterNameChange(deletion);
     } catch (error) {
       const appError = parseError(error);
       logError(appError, "distroStore.deleteDistro");
-      set({ error: formatError(appError), errorId: get().errorId + 1 });
+      // WSL can have completed unregistration before settings cleanup failed.
+      await get().fetchDistros(true);
+      const stillPresent = get().distributions.some((d) =>
+        d.name.toLowerCase() === name.toLowerCase() || (!!id && d.id?.toLowerCase() === id.toLowerCase())
+      );
+      await reloadSettingsAfterNameChange(id && !stillPresent ? deletion : { kind: "verify", name, id });
+      const message = formatError(appError);
+      set({ error: message, errorId: get().errorId + 1, isTimeoutError: isTimeoutErrorMessage(message) });
     } finally {
       set({ actionInProgress: null });
     }
@@ -602,7 +626,8 @@ export const useDistroStore = create<DistroStore>((set, get) => ({
     updateTerminalProfile: boolean,
     updateShortcut: boolean
   ) => {
-    set({ actionInProgress: `Renaming to ${newName}...` });
+    const original = get().distributions.find((d) => d.id === id);
+    set({ actionInProgress: i18n.t("dialogs:rename.renaming") });
     try {
       const oldName = await wslService.renameDistribution(
         id,
@@ -610,12 +635,17 @@ export const useDistroStore = create<DistroStore>((set, get) => ({
         updateTerminalProfile,
         updateShortcut
       );
+      await reloadSettingsAfterNameChange({ kind: "rename", name: oldName, id });
       await get().fetchDistros();
       return oldName;
     } catch (error) {
       const appError = parseError(error);
       logError(appError, "distroStore.renameDistro");
-      set({ error: formatError(appError), errorId: get().errorId + 1 });
+      // A legacy choice can be pinned to its registration before the registry
+      // rename fails. Verify it before publishing the original error.
+      await reloadSettingsAfterNameChange(original ? { kind: "verify", name: original.name, id } : undefined);
+      const message = formatError(appError);
+      set({ error: message, errorId: get().errorId + 1, isTimeoutError: isTimeoutErrorMessage(message) });
       return null;
     } finally {
       set({ actionInProgress: null });

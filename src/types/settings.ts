@@ -140,6 +140,10 @@ export interface AppSettings {
   reviewPromptLaunchCount: number;
   /** Whether user has completed at least one distro installation */
   hasCompletedFirstInstall: boolean;
+  /** Legacy name-based choices awaiting migration to a registration ID. */
+  keepAliveDistros: string[];
+  /** WSL registration GUIDs selected on the dashboard. */
+  keepAliveDistroIds: string[];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -163,6 +167,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reviewPromptState: "pending",
   reviewPromptLaunchCount: 0,
   hasCompletedFirstInstall: false,
+  keepAliveDistros: [],
+  keepAliveDistroIds: [],
 };
 
 // WSL2 Global Configuration (.wslconfig)

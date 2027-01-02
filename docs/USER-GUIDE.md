@@ -13,6 +13,7 @@ A complete guide to managing your WSL distributions with WSL UI.
 - [Installing New Distributions](#installing-new-distributions)
 - [Linux Desktop Setup Scripts](#linux-desktop-setup-scripts)
 - [Backup and Restore](#backup-and-restore)
+  - [Back up WSL UI settings](#back-up-wsl-ui-settings)
 - [Custom Actions](#custom-actions)
 - [Language](#language)
 - [Settings](#settings)
@@ -29,7 +30,7 @@ The main dashboard shows all your WSL distributions at a glance.
 ![Main Dashboard](screenshots/main-distro-list.png)
 
 Each distribution card displays:
-- **Name** and Linux distribution info
+- **Name** and Linux distribution info. Hover over, focus or tap a shortened name to read it in full.
 - **Status badge** - Running (green) or Stopped (gray)
 - **WSL version** - WSL 1 or WSL 2
 - **Resource usage** - CPU, memory, and disk when running
@@ -72,6 +73,16 @@ The header toolbar at the top of the window provides the primary actions:
 ---
 
 ## Managing Distributions
+
+### Keep running
+
+Turn on **Keep running** beside the distribution name to keep it active after its last terminal closes. Hover over, focus or click the **?** for help. Press **Esc** to dismiss it.
+
+The switch saves your choice without starting a stopped distribution. Click **Launch** when you want to use it. WSL UI holds a hidden session while the distribution runs. It can also attach when automatic refresh detects a distribution started elsewhere.
+
+**Suspend** releases the session and stops the distribution. Turning off the switch or quitting WSL UI releases the session and lets WSL use its normal idle rules. Other terminals and workloads can still keep the distribution alive. Minimizing to the tray keeps WSL UI running.
+
+The choice follows the WSL registration when you rename a distribution. Reinstalling, importing or cloning creates a new registration, even if you reuse the name. Turn on **Keep running** again for that copy, including after restoring a backup on another PC.
 
 ### Quick Actions Menu
 
@@ -232,6 +243,27 @@ For common fixes after setup (black screen, auth failures, port conflicts), see:
 ---
 ## Backup and Restore
 
+### Back up WSL UI settings
+
+WSL UI reads its preferences from JSON files when it starts. You can restore them without exporting a Linux distribution. Back them up **before uninstalling or resetting** a Store installation, since Windows can remove its private files.
+
+1. Choose **Quit** from the WSL UI tray menu. Closing the window may leave the app running. Leave your distributions running if you wish.
+2. In File Explorer, paste the appropriate folder path into the address bar.
+   - **EXE or MSI** uses `%LOCALAPPDATA%\wsl-ui`.
+   - **Microsoft Store or MSIX** can use `%LOCALAPPDATA%\Packages\OctasoftLtd.wslui_w3j9wqjt4fgp6\LocalCache\Local\wsl-ui`. Also check `%LOCALAPPDATA%\wsl-ui`. [Windows can redirect new files to the package folder while continuing to use existing files in AppData](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes#appdata-operations-on-windows-10-version-1903-and-later). Check each file separately. If a file exists in both locations, the Store app uses the package copy first. Keep copies from each folder separate.
+3. Copy `settings.json` to a private backup folder outside both locations. It includes your terminal, IDE, executable paths, polling intervals, language and **Keep running** choices.
+4. Copy any of these optional files you want to keep.
+
+| File | What it restores |
+| --- | --- |
+| `custom-actions.json` | Saved commands, including actions configured to run on startup. You can also export and import actions in **Settings → Custom Actions**. |
+| `distro-catalog.json` | Changes to the distribution catalog, including custom image and download sources. |
+| `distro-metadata.json` | Installation history tied to distribution IDs. Use this only when restoring the same registered distributions. |
+
+**To restore**, quit WSL UI and make a separate copy of the current files first. Copy each chosen file back to the folder your current installation uses for that file. If you switched installation types, start the new app once, save a setting and quit to locate its active `settings.json`. Only restore trusted files. Paths, startup commands and distribution names can have different meanings on another PC. Start WSL UI and check your settings. If anything looks wrong, quit again and put your previous copies back.
+
+The theme and custom colors live in WebView2 storage. Record them separately. These JSON files also exclude Linux data, Windows registry settings and `%USERPROFILE%\.wslconfig`. Use the distribution export below for Linux files and `/etc/wsl.conf`.
+
 ### Export
 
 Export any distribution to a `.tar` archive for backup or sharing:
@@ -288,7 +320,7 @@ WSL UI ships with translations for a range of languages and automatically detect
 
 ### Supported languages
 
-English, Simplified Chinese (简体中文), Traditional Chinese (繁體中文), Japanese (日本語), Korean (한국어), Spanish (Español), Hindi (हिन्दी), French (Français), German (Deutsch), Portuguese — Brazil (Português), Arabic (العربية, RTL), Russian (Русский), Polish (Polski), Turkish (Türkçe), Italian (Italiano).
+English, Simplified Chinese (简体中文), Traditional Chinese (繁體中文), Japanese (日本語), Korean (한국어), Spanish (Español), Hindi (हिन्दी), French (Français), German (Deutsch), Portuguese — Brazil (Português), Arabic (العربية, RTL), Russian (Русский), Polish (Polski), Turkish (Türkçe), Italian (Italiano), Ukrainian (Українська).
 
 ### Changing Language
 
@@ -327,6 +359,8 @@ Access settings from the gear icon in the header.
 ![Application Settings](screenshots/settings-app.png)
 
 Configure your preferred terminal and IDE, startup behavior, and system tray options.
+
+See [Back up WSL UI settings](#back-up-wsl-ui-settings) to move these preferences or restore an earlier copy.
 
 ### WSL Global Settings
 
@@ -409,16 +443,16 @@ Mount VHD files or physical disks into WSL.
 
 ## Pending Configuration Changes
 
-Some `.wslconfig` changes (memory, processors, networking mode, GUI applications, etc.) only take effect after a full WSL restart (`wsl --shutdown`). WSL UI polls the running WSL state against your saved config every 60 seconds and surfaces a **warning notification** when they don't match:
+Some `.wslconfig` changes, including memory, processors and networking mode, only take effect after WSL restarts. While polling is active, WSL UI checks every 60 seconds whether the file was saved after the WSL 2 virtual machine started. On systems without a named `vmmemWSL` process it uses the oldest `wslhost.exe` in your Windows session as an estimate. Even saving the file without changing a setting can trigger this warning.
 
 > **WSL Config Pending Restart** — Your .wslconfig has changes that require WSL restart to take effect. Run `wsl --shutdown` to apply.
 
-The notification stays visible until the changes are applied. You can:
+Save your work first. Shutting down WSL stops all running distributions, including those used by other applications. You can then choose either method.
 
 - Run `wsl --shutdown` from PowerShell or Command Prompt, or
 - Use **Force Shutdown WSL** from the status bar's WSL menu
 
-Once the running state matches the saved config, the notification clears automatically. If you dismiss it manually, it will reappear on the next poll if changes are still pending.
+The warning clears on the next successful check after the VM stops or restarts. Opening a new terminal leaves it in place. If you dismiss it manually, it will reappear on the next poll if changes are still pending.
 
 ---
 

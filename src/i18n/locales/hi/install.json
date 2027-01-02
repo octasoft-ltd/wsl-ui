@@ -28,6 +28,8 @@
   },
   "loading": "उपलब्ध डिस्ट्रिब्यूशन लोड हो रहे हैं...",
   "empty": "कोई डिस्ट्रिब्यूशन उपलब्ध नहीं",
+  "catalogLoadFailed": "डिस्ट्रिब्यूशन कैटलॉग लोड नहीं हो सका",
+  "catalogRetryHint": "नेटवर्क कनेक्शन और चालू किए गए डिस्ट्रिब्यूशन स्रोतों की जाँच करके फिर कोशिश करें। WSL कैटलॉग की जाँच के लिए आप PowerShell में wsl --list --online भी चला सकते हैं।",
   "install": "इंस्टॉल करें",
   "useUrl": "URL उपयोग करें",
   "useImage": "इमेज उपयोग करें",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "कस्टम URL",
-    "description": "rootfs tarball का सीधा लिंक दर्ज करें"
+    "description": "rootfs tarball का सीधा लिंक दर्ज करें",
+    "invalid": "“{{url}}” मान्य URL नहीं है। rootfs के tar आर्काइव का पूरा http(s) लिंक डालें।"
   },
   "customImage": {
     "label": "कस्टम इमेज",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\" पहले से इंस्टॉल है",
   "progress": {
-    "installingStore": "Microsoft Store से इंस्टॉल हो रहा है...",
+    "installingWsl": "WSL से डाउनलोड और इंस्टॉल हो रहा है…",
+    "nativeInstallDetails": "बीता समय: {{elapsed}}। इस विंडो में WSL के डाउनलोड की प्रगति नहीं दिखती है। बड़ी इमेज डाउनलोड होने में कई मिनट लग सकते हैं।",
     "success": "सफलतापूर्वक इंस्टॉल हो गया!",
     "downloading": "डाउनलोड हो रहा है: {{percent}}% ({{downloaded}} / {{total}})",
     "importing": "WSL में आयात हो रहा है...",

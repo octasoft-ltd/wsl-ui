@@ -129,6 +129,12 @@ describe("pollingStore", () => {
   });
 
   describe("stop", () => {
+    it("cancels the staggered polls if stopped during startup", () => {
+      usePollingStore.getState().start();
+      usePollingStore.getState().stop();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("sets isRunning to false", () => {
       usePollingStore.setState({ isRunning: true });
       usePollingStore.getState().stop();

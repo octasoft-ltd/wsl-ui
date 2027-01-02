@@ -240,6 +240,7 @@
     "wholeDisk": "Tüm disk",
     "mountNameLabel": "Bağlama Adı (isteğe bağlı)",
     "mountPointHint": "Bağlama noktası /mnt/wsl/{{name}} olacaktır",
+    "mountPointAutomaticHint": "/mnt/wsl/ altında benzersiz bir bağlama adı kullanmak için boş bırakın.",
     "filesystemLabel": "Dosya Sistemi Türü",
     "advancedOptions": "Gelişmiş Seçenekler",
     "mountOptionsLabel": "Bağlama Seçenekleri",

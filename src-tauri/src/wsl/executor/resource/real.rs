@@ -1,8 +1,6 @@
 //! Real resource monitor - queries actual system resources
 
 use std::collections::HashMap;
-use std::process::Stdio;
-use std::time::{Duration, Instant};
 
 use winreg::enums::*;
 use winreg::RegKey;
@@ -11,6 +9,50 @@ use super::{DistroRegistryInfo, DistroResourceUsage, RenameRegistryResult, Resou
 use crate::settings::get_executable_paths;
 use crate::utils::hidden_command;
 use crate::wsl::types::{DiskPartition, PhysicalDisk, WslError, WSL_REGISTRY_PATH};
+
+// Gather core count and process data in a single guarded guest launch. If
+// procps is unavailable (BusyBox), keep reporting RSS without a CPU estimate.
+const RESOURCE_QUERY: &str = r#"export LC_ALL=C
+cores=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+if stats=$(ps -e -o pcpu=,rss= 2>/dev/null); then
+    printf 'cpu %s\n%s\n' "$cores" "$stats"
+else
+    echo rss
+    ps -e -o rss=
+fi"#;
+
+fn parse_resource_usage(distro: &str, output: &str) -> Result<DistroResourceUsage, WslError> {
+    let mut lines = output.lines();
+    let header = lines.next().unwrap_or_default().trim();
+    let cores = match header {
+        "rss" => None,
+        _ => {
+            let count = header.strip_prefix("cpu ")
+                .ok_or_else(|| WslError::ParseError("Missing resource sample header".into()))?;
+            Some(count.trim().parse::<u32>().unwrap_or(1).max(1))
+        }
+    };
+    let mut rss = 0u64;
+    let mut cpu = 0.0;
+    for line in lines {
+        let mut columns = line.split_whitespace();
+        if cores.is_some() {
+            if let Some(value) = columns.next().and_then(|s| s.parse::<f64>().ok()) {
+                if value.is_finite() && value >= 0.0 {
+                    cpu += value;
+                }
+            }
+        }
+        if let Some(kb) = columns.next().and_then(|s| s.parse::<u64>().ok()) {
+            rss = rss.saturating_add(kb);
+        }
+    }
+    Ok(DistroResourceUsage {
+        name: distro.to_string(),
+        memory_used_bytes: rss.saturating_mul(1024),
+        cpu_percent: cores.map(|n| cpu / f64::from(n)),
+    })
+}
 
 /// Real implementation that queries actual system resources
 pub struct RealResourceMonitor;
@@ -399,173 +441,15 @@ impl ResourceMonitor for RealResourceMonitor {
         stdout.trim().parse().ok()
     }
 
-    fn get_distro_resource_usage(&self, distro: &str) -> Result<DistroResourceUsage, WslError> {
-        let paths = get_executable_paths();
-        log::debug!("Getting resource usage for distro '{}'", distro);
-
-        // Timeout for resource monitoring commands (5 seconds)
-        let cmd_timeout = Duration::from_secs(5);
-
-        // Helper to run a command with timeout.
-        // Reads stdout/stderr in background threads to prevent pipe buffer deadlock:
-        // if the child writes more than the OS pipe buffer (~4 KB) and the parent is
-        // not reading, the child blocks indefinitely and never exits.
-        let run_with_timeout = |mut child: std::process::Child| -> Option<std::process::Output> {
-            let mut stdout_pipe = child.stdout.take();
-            let mut stderr_pipe = child.stderr.take();
-
-            let stdout_thread = std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                if let Some(ref mut pipe) = stdout_pipe {
-                    std::io::Read::read_to_end(pipe, &mut buf).ok();
-                }
-                buf
-            });
-            let stderr_thread = std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                if let Some(ref mut pipe) = stderr_pipe {
-                    std::io::Read::read_to_end(pipe, &mut buf).ok();
-                }
-                buf
-            });
-
-            let start = Instant::now();
-            let status = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break status,
-                    Ok(None) => {
-                        if start.elapsed() > cmd_timeout {
-                            let _ = child.kill();
-                            let _ = stdout_thread.join();
-                            let _ = stderr_thread.join();
-                            return None;
-                        }
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
-                    Err(_) => {
-                        let _ = stdout_thread.join();
-                        let _ = stderr_thread.join();
-                        return None;
-                    }
-                }
-            };
-
-            let stdout = stdout_thread.join().unwrap_or_default();
-            let stderr = stderr_thread.join().unwrap_or_default();
-            Some(std::process::Output { status, stdout, stderr })
-        };
-
-        // Get number of CPU cores for normalization (with timeout)
-        // Try nproc first, fallback to getconf which is more POSIX-compliant
-        log::debug!("Querying CPU cores for '{}': wsl -d {} -- nproc", distro, distro);
-        let num_cores: f64 = hidden_command(&paths.wsl)
-            .args(["-d", distro, "--", "nproc"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .ok()
-            .and_then(|c| run_with_timeout(c))
-            .and_then(|o| {
-                if o.status.success() {
-                    String::from_utf8_lossy(&o.stdout).trim().parse().ok()
-                } else {
-                    None
-                }
-            })
-            .or_else(|| {
-                // Fallback to getconf for Alpine/BusyBox
-                log::debug!("Falling back to getconf for CPU cores: wsl -d {} -- getconf _NPROCESSORS_ONLN", distro);
-                hidden_command(&paths.wsl)
-                    .args(["-d", distro, "--", "getconf", "_NPROCESSORS_ONLN"])
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .ok()
-                    .and_then(|c| run_with_timeout(c))
-                    .and_then(|o| {
-                        if o.status.success() {
-                            String::from_utf8_lossy(&o.stdout).trim().parse().ok()
-                        } else {
-                            None
-                        }
-                    })
-            })
-            .unwrap_or(1.0);
-
-        // Try procps-style ps first (has pcpu), fallback to BusyBox (rss only)
-        let (total_rss_kb, total_cpu) = {
-            // First try: procps with pcpu and rss
-            log::debug!("Querying process stats for '{}': wsl -d {} -- ps -e -o pcpu=,rss=", distro, distro);
-            let procps_result = hidden_command(&paths.wsl)
-                .args(["-d", distro, "--", "ps", "-e", "-o", "pcpu=,rss="])
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .ok()
-                .and_then(|c| run_with_timeout(c))
-                .filter(|o| o.status.success());
-
-            if let Some(output) = procps_result {
-                // procps succeeded - parse pcpu and rss
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let mut rss: u64 = 0;
-                let mut cpu: f64 = 0.0;
-                for line in stdout.lines() {
-                    let parts: Vec<&str> = line.split_whitespace().collect();
-                    if parts.len() >= 2 {
-                        if let Ok(c) = parts[0].parse::<f64>() {
-                            cpu += c;
-                        }
-                        if let Ok(r) = parts[1].parse::<u64>() {
-                            rss += r;
-                        }
-                    }
-                }
-                (rss, Some(cpu))
-            } else {
-                // Fallback: BusyBox-compatible ps (rss only, no CPU support)
-                log::debug!("Falling back to BusyBox ps for '{}': wsl -d {} -- ps -e -o rss=", distro, distro);
-                let busybox_result = hidden_command(&paths.wsl)
-                    .args(["-d", distro, "--", "ps", "-e", "-o", "rss="])
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .ok()
-                    .and_then(|c| run_with_timeout(c));
-
-                match busybox_result {
-                    Some(output) if output.status.success() => {
-                        let stdout = String::from_utf8_lossy(&output.stdout);
-                        let mut rss: u64 = 0;
-                        for line in stdout.lines() {
-                            if let Ok(r) = line.trim().parse::<u64>() {
-                                rss += r;
-                            }
-                        }
-                        (rss, None) // No CPU info available on BusyBox
-                    }
-                    Some(output) => {
-                        return Err(WslError::CommandFailed(format!(
-                            "Failed to get stats for {}: {}",
-                            distro,
-                            String::from_utf8_lossy(&output.stderr)
-                        )));
-                    }
-                    None => {
-                        return Err(WslError::Timeout(format!("Resource stats for {} timed out", distro)));
-                    }
-                }
-            }
-        };
-
-        // Normalize CPU% to 0-100% range (divide by number of cores)
-        let normalized_cpu = total_cpu.map(|cpu| cpu / num_cores);
-
-        Ok(DistroResourceUsage {
-            name: distro.to_string(),
-            memory_used_bytes: total_rss_kb * 1024,
-            cpu_percent: normalized_cpu,
-        })
+    fn get_distro_resource_usage(&self, distro: &str, id: Option<&str>) -> Result<DistroResourceUsage, WslError> {
+        let output = crate::wsl::executor::wsl_executor()
+            .exec_if_running(distro, id, RESOURCE_QUERY, 5)?;
+        if !output.success {
+            return Err(WslError::CommandFailed(format!(
+                "Failed to get stats for {distro}: {}", output.stderr
+            )));
+        }
+        parse_resource_usage(distro, &output.stdout)
     }
 
     fn get_all_distro_registry_info(&self) -> HashMap<String, DistroRegistryInfo> {
@@ -838,6 +722,17 @@ fn parse_physical_disks_json(json_str: &str) -> Result<Vec<PhysicalDisk>, WslErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_guest_sample_normalizes_procps_and_handles_busybox() {
+        let stats = parse_resource_usage("Work", "cpu 4\n  12.0 256\n  30.0 128\n").unwrap();
+        assert_eq!(stats.cpu_percent, Some(10.5));
+        assert_eq!(stats.memory_used_bytes, 384 * 1024);
+        let busybox = parse_resource_usage("Alpine", "rss\n  16\n  64\n").unwrap();
+        assert_eq!(busybox.cpu_percent, None);
+        assert_eq!(busybox.memory_used_bytes, 80 * 1024);
+        assert!(parse_resource_usage("Failed", "error").is_err());
+    }
 
     /// Test that get_all_distro_registry_info returns valid data structure
     /// This test requires WSL to be installed on the system

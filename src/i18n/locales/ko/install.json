@@ -28,6 +28,8 @@
   },
   "loading": "사용 가능한 배포판 로드 중...",
   "empty": "사용 가능한 배포판이 없습니다",
+  "catalogLoadFailed": "배포판 카탈로그를 불러올 수 없습니다",
+  "catalogRetryHint": "네트워크 연결과 활성화된 배포판 소스를 확인한 후 다시 시도하세요. PowerShell에서 wsl --list --online을 실행하여 WSL 카탈로그를 확인할 수도 있습니다.",
   "install": "설치",
   "useUrl": "URL 사용",
   "useImage": "이미지 사용",
@@ -37,7 +39,8 @@
   },
   "customUrl": {
     "label": "사용자 지정 URL",
-    "description": "rootfs tarball의 직접 다운로드 링크를 입력하세요"
+    "description": "rootfs tarball의 직접 다운로드 링크를 입력하세요",
+    "invalid": "“{{url}}”은(는) 올바른 URL이 아닙니다. rootfs tar 압축 파일의 전체 http(s) 링크를 입력하세요."
   },
   "customImage": {
     "label": "사용자 지정 이미지",
@@ -45,7 +48,8 @@
   },
   "alreadyInstalled": "\"{{name}}\"이(가) 이미 설치되어 있습니다",
   "progress": {
-    "installingStore": "Microsoft Store에서 설치 중...",
+    "installingWsl": "WSL로 다운로드 및 설치 중…",
+    "nativeInstallDetails": "경과 시간: {{elapsed}}. 이 창에서는 WSL 다운로드 진행률을 확인할 수 없습니다. 대용량 이미지는 몇 분 정도 걸릴 수 있습니다.",
     "success": "설치가 완료되었습니다!",
     "downloading": "다운로드 중: {{percent}}%({{downloaded}} / {{total}})",
     "importing": "WSL로 가져오는 중...",

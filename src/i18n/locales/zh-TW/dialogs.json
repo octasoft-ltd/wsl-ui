@@ -240,6 +240,7 @@
     "wholeDisk": "整個磁碟",
     "mountNameLabel": "掛載名稱（選填）",
     "mountPointHint": "掛載點將為 /mnt/wsl/{{name}}",
+    "mountPointAutomaticHint": "留空將在 /mnt/wsl/ 下使用唯一的掛載名稱。",
     "filesystemLabel": "檔案系統類型",
     "advancedOptions": "進階選項",
     "mountOptionsLabel": "掛載選項",
