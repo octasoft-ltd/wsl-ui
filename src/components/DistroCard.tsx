@@ -272,8 +272,6 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             data-testid="rdp-button"
           />
 
-          <QuickActionsMenu distro={distro} disabled={isDisabled || keepAlivePending} />
-
           <IconButton
             icon={<ContainerIcon size="sm" className="text-theme-accent-primary" />}
             label={tDocker('card.button')}
@@ -285,6 +283,8 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             loading={dockerChecking}
             data-testid={`docker-button-${distro.name}`}
           />
+
+          <QuickActionsMenu distro={distro} disabled={isDisabled || keepAlivePending} />
 
           <IconButton
             icon={<TrashIcon size="sm" />}
