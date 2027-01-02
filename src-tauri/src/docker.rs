@@ -3077,8 +3077,8 @@ fn kill_child(mut child: std::process::Child) {
 /// the wrapper a session/group leader so a cancel can terminate the whole tree
 /// inside the distribution, not only the Windows-side `wsl.exe` client.
 const STREAM_WRAPPER: &str = r#"p="$1"; shift
-if command -v setsid >/dev/null 2>&1; then
-  exec setsid sh -c 'f=$1; shift; umask 077; set -C; echo $$ > "$f" || exit 1; "$@"; rc=$?; rm -f "$f"; exit $rc' wsl-ui-stream "$p" "$@"
+if setsid -w true 2>/dev/null; then
+  exec setsid -w sh -c 'f=$1; shift; umask 077; set -C; echo $$ > "$f" || exit 1; "$@"; rc=$?; rm -f "$f"; exit $rc' wsl-ui-stream "$p" "$@"
 fi
 umask 077; set -C; echo $$ > "$p" || exit 1
 "$@" & c=$!
