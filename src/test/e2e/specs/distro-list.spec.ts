@@ -20,6 +20,66 @@ describe("Distribution List", () => {
   setupHooks.standard();
 
   describe("Initial Load", () => {
+    it("@smoke fits two complete rows of distributions above the status bar at the default size", async () => {
+      const layout = await browser.execute(async (selector) => {
+        await document.fonts.ready;
+        const cards = Array.from(document.querySelectorAll<HTMLElement>(selector)).slice(0, 6);
+        const main = document.querySelector("main")!;
+        const footer = document.querySelector("footer")!;
+        const bottom = Math.min(main.getBoundingClientRect().bottom, footer.getBoundingClientRect().top);
+        return {
+          size: [innerWidth, innerHeight],
+          scroll: main.scrollTop,
+          rows: cards.map(card => card.offsetTop),
+          clipped: cards.filter(card => card.getBoundingClientRect().bottom > bottom ||
+            card.scrollWidth > card.clientWidth).map(card => card.querySelector("h3")!.textContent),
+        };
+      }, selectors.distroCard);
+      expect(layout.size).toEqual([1280, 720]);
+      expect(layout.scroll).toBe(0);
+      const [first, , , second] = layout.rows;
+      expect(second).toBeGreaterThan(first);
+      expect(layout.rows).toEqual([first, first, first, second, second, second]);
+      expect(layout.clipped).toEqual([]);
+    });
+
+    it("@smoke shows Keep running help without moving the card or toggling the switch", async () => {
+      const card = $(selectors.distroCardByName("Debian"));
+      const help = card.$('[data-testid="keep-alive-help"]');
+      const toggle = card.$('[data-testid="keep-alive-toggle"]');
+      const tip = $('[role="tooltip"]:not([hidden])');
+      const enabled = await toggle.getAttribute("aria-checked");
+      if (enabled === null) throw new Error("Keep running switch is missing aria-checked");
+      const height = await card.getSize("height");
+      await help.click();
+      await expect(tip).toHaveText(expect.stringContaining("hidden WSL session"));
+      await expect(tip).toBeDisplayedInViewport();
+      expect(await card.getSize("height")).toBe(height);
+      await browser.keys("Escape");
+      await expect(tip).not.toExist();
+      await expect(toggle).toHaveAttribute("aria-checked", enabled);
+      await expect(card.$(selectors.startButton)).toBeDisplayed();
+    });
+
+    it("@smoke keeps the entire hint visible when the last card is near the lower edge", async () => {
+      const selector = selectors.distroCardByName("Ubuntu-legacy") + ' [data-testid="keep-alive-help"]';
+      await browser.execute((selector) => {
+        const main = document.querySelector("main")!;
+        const help = document.querySelector(selector)!;
+        main.scrollTop += help.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom + 16;
+      }, selector);
+      await $(selector).click();
+      const tip = $('[role="tooltip"]:not([hidden])');
+      await tip.waitForDisplayed();
+      const fits = await browser.execute(() => {
+        const box = document.querySelector('[role="tooltip"]:not([hidden])')!.getBoundingClientRect();
+        const main = document.querySelector("main")!.getBoundingClientRect();
+        return box.top >= main.top && box.bottom <= main.bottom && box.left >= main.left && box.right <= main.right;
+      });
+      await browser.keys("Escape");
+      expect(fits).toBe(true);
+    });
+
     it("waits for a WebView that reports a handle before its title", async () => {
       const main = await browser.getWindowHandle();
       await browser.execute(() => {

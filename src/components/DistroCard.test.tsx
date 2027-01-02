@@ -174,6 +174,52 @@ describe('DistroCard', () => {
   });
 
   describe('Keep running', () => {
+    it('explains the switch on hover or focus without changing the distribution', () => {
+      render(<DistroCard distro={stoppedDistro} />);
+      const help = screen.getByRole('button', { name: /keep running.*help/i });
+      const toggle = screen.getByRole('switch', { name: 'Keep running' });
+      expect(help).not.toHaveAttribute('title');
+      expect(toggle).toHaveAccessibleDescription(/hidden WSL session/);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      fireEvent.pointerEnter(help);
+      const tip = screen.getByRole('tooltip');
+      expect(tip).toHaveTextContent(/stop the distro or quit WSL UI/);
+      expect(toggle).toHaveAttribute('aria-describedby', tip.id);
+      expect(help).toHaveAttribute('aria-describedby', tip.id);
+      fireEvent.pointerLeave(help);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      fireEvent.focus(help);
+      expect(screen.getByRole('tooltip')).toBeVisible();
+      fireEvent.keyDown(help, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.blur(help);
+      fireEvent.focus(help);
+      fireEvent.blur(help);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(mockToggle).not.toHaveBeenCalled();
+      expect(mockStartDistro).not.toHaveBeenCalled();
+    });
+
+    it('keeps clicked help open until dismissed and links each card to its own hint', () => {
+      render(<><DistroCard distro={stoppedDistro} /><DistroCard distro={runningDistro} /></>);
+      const [first, second] = screen.getAllByRole('button', { name: /keep running.*help/i });
+      expect(first.getAttribute('aria-describedby')).not.toEqual(second.getAttribute('aria-describedby'));
+      fireEvent.pointerEnter(first);
+      fireEvent.focus(first);
+      fireEvent.click(first);
+      fireEvent.pointerLeave(first);
+      expect(screen.getByRole('tooltip')).toBeVisible();
+      fireEvent.click(first);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.click(second);
+      expect(screen.getByRole('tooltip').id).toEqual(second.getAttribute('aria-describedby'));
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(mockToggle).not.toHaveBeenCalled();
+    });
+
     it('follows the same ID through rename, not a different distro reusing its name', () => {
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, keepAliveDistroIds: ['DEBIAN-ID'] } });
       const distro = { ...stoppedDistro, id: 'debian-id' };

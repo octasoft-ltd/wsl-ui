@@ -26,7 +26,7 @@
     "suspend": "Suspend",
     "launch": "Launch",
     "keepAlive": "Keep running",
-    "keepAliveTooltip": "Hold a hidden WSL session for this distribution while WSL UI is open; released when you stop it or quit the app",
+    "keepAliveTooltip": "Keeps an active distro running after its last terminal closes. Turn this off, stop the distro or quit WSL UI to release the hidden WSL session.",
     "openTerminal": "Open Terminal",
     "openRdp": "Open Remote Desktop",
     "quickActions": "Quick Actions",

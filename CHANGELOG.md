@@ -5,11 +5,11 @@ All notable changes to WSL UI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.22.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.21.0...v0.22.0) (2027-01-01)
+## [0.22.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.21.0...v0.22.0) (2027-01-02)
 
 ### Features
 
-- Turn on **Keep running** on a distribution card to prevent WSL’s idle timeout while WSL UI is open. The choice follows the distribution through a rename. It leaves stopped distributions and global timeouts alone (#201, #231).
+- Use **Keep running** beside a distribution’s name to keep it active after the last terminal closes. The switch remembers your choice through renames and leaves stopped distributions alone. Open the **?** for help. Two rows of cards fit at the default window size (#201, #231).
 - Choose **Українська** in Settings to use WSL UI in Ukrainian. Installation and setup prompts also have updated translations in other languages (#221).
 - RLC (Rocky Linux from CIQ) now appears in the Red Hat family with its own logo (#211, #212).
 

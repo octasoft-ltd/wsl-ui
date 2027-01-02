@@ -76,7 +76,7 @@ describe("Quick Actions Menu", () => {
   });
 
   describe("Accessibility scaling", () => {
-    it("keeps status icons visible in a narrow WebView", async () => {
+    it("@smoke keeps status icons visible in a narrow WebView", async () => {
       await actions.openManageSubmenu("Ubuntu");
       const fits = await browser.execute(() => {
         const root = document.getElementById("popup-root")!;
@@ -98,7 +98,7 @@ describe("Quick Actions Menu", () => {
       expect(fits).toBe(true);
     });
 
-    it("scrolls the last disk usage line above the dialog edge with large text", async () => {
+    it("@smoke scrolls the last disk usage line above the dialog edge with large text", async () => {
       await actions.openQuickActionsMenu("Ubuntu");
       await $(selectors.quickAction("custom-disk-usage")).click();
       await switchToMainWindow();
