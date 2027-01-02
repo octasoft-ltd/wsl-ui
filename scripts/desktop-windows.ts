@@ -1,3 +1,16 @@
+interface Size {
+  width: number;
+  height: number;
+}
+
+/** Tauri reports physical pixels. The viewport includes both monitor DPI and WebView2 text scaling. */
+export function physicalViewportSize(physical: Size, viewport: Size, target: Size): Size {
+  return {
+    width: Math.round(target.width * physical.width / viewport.width),
+    height: Math.round(target.height * physical.height / viewport.height),
+  };
+}
+
 interface DesktopDriver {
   getTitle(): Promise<string>;
   getWindowHandle(): Promise<string>;

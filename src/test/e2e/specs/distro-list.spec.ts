@@ -7,6 +7,7 @@
  * - Data accuracy (verifies UI matches mock data)
  */
 
+import { physicalViewportSize } from "../../../../scripts/desktop-windows";
 import { setupHooks, isElementDisplayed } from "../base";
 import {
   mockDistributions,
@@ -16,16 +17,43 @@ import {
   verifyDistroCardState,
 } from "../utils";
 
-async function resizeDashboard(width: number, height: number) {
-  await browser.execute(async (width, height) => {
+async function dashboardSize() {
+  return browser.execute(async () => {
+    // @ts-expect-error - Tauri global API is enabled in the desktop test app.
+    const { width, height } = await window.__TAURI__.window.getCurrentWindow().innerSize();
+    return {
+      physical: { width: Number(width), height: Number(height) },
+      // Preserve fractional CSS pixels when WebView2 applies Windows text scaling.
+      css: {
+        width: window.visualViewport?.width ?? window.innerWidth,
+        height: window.visualViewport?.height ?? window.innerHeight,
+      },
+    };
+  });
+}
+
+async function resizeDashboard({ physical, css }: Awaited<ReturnType<typeof dashboardSize>>) {
+  await browser.execute(async ({ width, height }) => {
     // @ts-expect-error - Tauri global API is enabled in the desktop test app.
     const { window: api, dpi } = window.__TAURI__;
-    await api.getCurrentWindow().setSize(new dpi.LogicalSize(width, height));
-  }, width, height);
-  await browser.waitUntil(() => browser.execute((width, height) =>
-    window.innerWidth === width && window.innerHeight === height, width, height), {
-    timeoutMsg: `Dashboard did not resize to ${width} × ${height}`,
-  });
+    await api.getCurrentWindow().setSize(new dpi.PhysicalSize(width, height));
+  }, physical);
+  await browser.waitUntil(async () => {
+    const current = await dashboardSize();
+    return current.physical.width === physical.width && current.physical.height === physical.height &&
+      Math.round(current.css.width) === Math.round(css.width) && Math.round(current.css.height) === Math.round(css.height);
+  }, { timeoutMsg: `Dashboard did not resize to ${css.width} × ${css.height} CSS pixels` });
+}
+
+async function withDashboardWidth(width: number, check: () => Promise<void>) {
+  const previous = await dashboardSize();
+  const css = { width, height: 720 };
+  try {
+    await resizeDashboard({ physical: physicalViewportSize(previous.physical, previous.css, css), css });
+    await check();
+  } finally {
+    await resizeDashboard(previous);
+  }
 }
 
 describe("Distribution List", () => {
@@ -35,9 +63,7 @@ describe("Distribution List", () => {
     // Resize the native window so WebView2 applies the same media queries as a user resize.
     for (const [width, columns] of [[1280, 3], [1024, 3], [800, 2]]) {
       it(`@smoke fits two complete rows at ${width} × 720`, async () => {
-        const previous = await browser.execute(() => [window.innerWidth, window.innerHeight]);
-        try {
-          await resizeDashboard(width, 720);
+        await withDashboardWidth(width, async () => {
           await $('[data-testid="wsl-ip-value"]').waitForDisplayed();
           const layout = await browser.execute(async (selector, columns) => {
             await document.fonts.ready;
@@ -61,9 +87,7 @@ describe("Distribution List", () => {
           expect(layout.rows).toEqual([...Array(columns).fill(first), ...Array(columns).fill(second)]);
           expect(layout.separate).toBe(true);
           expect(layout.clipped).toEqual([]);
-        } finally {
-          await resizeDashboard(previous[0], previous[1]);
-        }
+        });
       });
     }
 
@@ -79,41 +103,43 @@ describe("Distribution List", () => {
       }, name);
       expect(previous).toBe("Debian");
 
-      const card = $(selectors.distroCardByName(name));
-      const title = card.$("h3 button");
-      await title.waitForDisplayed();
-      await card.waitForStable();
-      const toggle = card.$('[role="switch"]');
-      const enabled = await toggle.getAttribute("aria-checked");
-      if (enabled === null) throw new Error("Keep running switch is missing aria-checked");
-      const layout = await title.execute(element => {
-        const card = element.closest('[data-testid^="distro-card-"]')!;
-        const widget = card.querySelector('[data-testid="keep-alive-control"]')!;
-        const footer = document.querySelector("footer")!;
-        const six = Array.from(document.querySelectorAll('[data-testid^="distro-card-"]')).slice(0, 6);
-        return {
-          clipped: element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow === "ellipsis",
-          separate: element.getBoundingClientRect().right <= widget.getBoundingClientRect().left,
-          stacked: widget.firstElementChild!.getBoundingClientRect().bottom <=
-            widget.querySelector('[role="switch"]')!.getBoundingClientRect().top,
-          bottom: Math.max(...six.map(c => c.getBoundingClientRect().bottom)),
-          footer: footer.getBoundingClientRect().top,
-        };
-      });
-      expect(layout.clipped).toBe(true);
-      expect(layout.separate).toBe(true);
-      expect(layout.stacked).toBe(true);
-      expect(layout.bottom).toBeLessThanOrEqual(layout.footer);
+      await withDashboardWidth(1280, async () => {
+        const card = $(selectors.distroCardByName(name));
+        const title = card.$("h3 button");
+        await title.waitForDisplayed();
+        await card.waitForStable();
+        const toggle = card.$('[role="switch"]');
+        const enabled = await toggle.getAttribute("aria-checked");
+        if (enabled === null) throw new Error("Keep running switch is missing aria-checked");
+        const layout = await title.execute(element => {
+          const card = element.closest('[data-testid^="distro-card-"]')!;
+          const widget = card.querySelector('[data-testid="keep-alive-control"]')!;
+          const footer = document.querySelector("footer")!;
+          const six = Array.from(document.querySelectorAll('[data-testid^="distro-card-"]')).slice(0, 6);
+          return {
+            clipped: element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow === "ellipsis",
+            separate: element.getBoundingClientRect().right <= widget.getBoundingClientRect().left,
+            stacked: widget.firstElementChild!.getBoundingClientRect().bottom <=
+              widget.querySelector('[role="switch"]')!.getBoundingClientRect().top,
+            bottom: Math.max(...six.map(c => c.getBoundingClientRect().bottom)),
+            footer: footer.getBoundingClientRect().top,
+          };
+        });
+        expect(layout.clipped).toBe(true);
+        expect(layout.separate).toBe(true);
+        expect(layout.stacked).toBe(true);
+        expect(layout.bottom).toBeLessThanOrEqual(layout.footer);
 
-      const height = await card.getSize("height");
-      await title.execute(element => element.focus());
-      const tip = card.$('[role="tooltip"]:not([hidden])');
-      await expect(tip).toHaveText(name);
-      await expect(tip).toBeDisplayedInViewport();
-      expect(await card.getSize("height")).toBe(height);
-      await browser.keys("Escape");
-      await expect(tip).not.toExist();
-      await expect(toggle).toHaveAttribute("aria-checked", enabled);
+        const height = await card.getSize("height");
+        await title.execute(element => element.focus());
+        const tip = card.$('[role="tooltip"]:not([hidden])');
+        await expect(tip).toHaveText(name);
+        await expect(tip).toBeDisplayedInViewport();
+        expect(await card.getSize("height")).toBe(height);
+        await browser.keys("Escape");
+        await expect(tip).not.toExist();
+        await expect(toggle).toHaveAttribute("aria-checked", enabled);
+      });
     });
 
     it("@smoke shows Keep running help without moving the card or toggling the switch", async () => {
