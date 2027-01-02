@@ -30,7 +30,7 @@ The main dashboard shows all your WSL distributions at a glance.
 ![Main Dashboard](screenshots/main-distro-list.png)
 
 Each distribution card displays:
-- **Name** and Linux distribution info
+- **Name** and Linux distribution info. Hover over, focus or tap a shortened name to read it in full.
 - **Status badge** - Running (green) or Stopped (gray)
 - **WSL version** - WSL 1 or WSL 2
 - **Resource usage** - CPU, memory, and disk when running

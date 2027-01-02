@@ -1,4 +1,4 @@
-import { memo, useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Distribution } from "../types/distribution";
 import { formatBytes, INSTALL_SOURCE_COLORS } from "../types/distribution";
@@ -10,90 +10,16 @@ import { DistroInfoDialog } from "./DistroInfoDialog";
 import { NoRdpDetectedDialog } from "./NoRdpDetectedDialog";
 import { QuickActionsMenu } from "./QuickActionsMenu";
 import { IconButton } from "./ui/Button";
-import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon, HelpIcon } from "./icons";
+import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon } from "./icons";
+import { DistroCardHeading } from "./DistroCardHeading";
 
 interface DistroCardProps {
   distro: Distribution;
   index?: number;
 }
 
-function KeepAliveHelp({ id }: { id: string }) {
-  const { t } = useTranslation("dashboard");
-  const container = useRef<HTMLDivElement>(null);
-  const tip = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<"preview" | "pinned" | null>(null);
-  const [above, setAbove] = useState(false);
-  const visible = open !== null;
-
-  useLayoutEffect(() => {
-    const anchor = container.current;
-    const panel = tip.current;
-    if (!visible || !anchor || !panel) return;
-
-    // The status bar sits outside the scrollable part of the dashboard.
-    const viewport = anchor.closest("main");
-    const position = () => {
-      const bottom = viewport?.getBoundingClientRect().bottom ?? window.innerHeight;
-      setAbove(anchor.getBoundingClientRect().bottom + panel.offsetHeight > bottom);
-    };
-    const dismiss = (event: PointerEvent) => {
-      if (!anchor.contains(event.target as Node)) setOpen(null);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(null);
-    };
-    position();
-    viewport?.addEventListener("scroll", position);
-    window.addEventListener("resize", position);
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("keydown", escape);
-    return () => {
-      viewport?.removeEventListener("scroll", position);
-      window.removeEventListener("resize", position);
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [visible]);
-
-  return (
-    <div
-      ref={container}
-      className="flex items-center self-stretch"
-      onPointerLeave={() => {
-        if (open === "preview" && !container.current?.contains(document.activeElement)) setOpen(null);
-      }}
-    >
-      <button
-        type="button"
-        data-testid="keep-alive-help"
-        aria-label={`${t("card.keepAlive")} — ${t("header:button.help")}`}
-        aria-describedby={id}
-        className="inline-flex size-6 items-center justify-center rounded-full text-theme-text-muted hover:bg-theme-bg-hover hover:text-theme-accent-primary focus-visible:outline-2 focus-visible:outline-theme-accent-primary"
-        onPointerEnter={event => {
-          if (event.pointerType !== "touch" && !visible) setOpen("preview");
-        }}
-        onFocus={() => setOpen(current => current ?? "preview")}
-        onBlur={() => setOpen(null)}
-        onClick={() => setOpen(open === "pinned" ? null : "pinned")}
-      >
-        <HelpIcon size="sm" />
-      </button>
-      <div
-        ref={tip}
-        id={id}
-        role="tooltip"
-        hidden={!visible}
-        className={`absolute ${above ? "bottom-full" : "top-full"} end-0 z-10 w-full rounded-lg border border-theme-accent-primary/40 bg-theme-bg-secondary px-3 py-2 text-start text-sm leading-snug text-theme-text-primary shadow-xl shadow-black/40`}
-      >
-        {t("card.keepAliveTooltip")}
-      </div>
-    </div>
-  );
-}
-
 function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
   const { t } = useTranslation("dashboard");
-  const helpId = useId();
   const { startDistro, stopDistro, deleteDistro, openTerminal, openRemoteDesktop, actionInProgress, compactingDistro } = useDistroStore();
   const { getDistroResources } = useResourceStore();
   const setKeepAliveDistro = useSettingsStore((s) => s.setKeepAliveDistro);
@@ -151,7 +77,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
     <>
       <div
         data-testid={`distro-card-${distro.name}`}
-        className={`module-card @container flex min-w-0 flex-col p-4 animate-fade-slide-in ${staggerClass} ${isCompacting ? 'opacity-75' : ''}`}
+        className={`module-card @container flex min-w-0 flex-col p-4 lg:max-xl:p-3 animate-fade-slide-in ${staggerClass} ${isCompacting ? 'opacity-75' : ''}`}
       >
         {/* Badges row: WSL (left) + Primary + State (right) */}
         <div className="flex items-center justify-between mb-3">
@@ -210,60 +136,13 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
           </div>
         </div>
 
-        {/* Keep the preference beside the name when there's room. */}
-        <div className="relative flex flex-wrap items-center gap-2 @xs:gap-x-3 mb-4">
-          <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2 @xs:gap-3">
-            {/* Status indicator with pulsing ring */}
-            <div className={`status-indicator ${isRunning ? 'running' : ''}`}>
-              <div
-                className={`w-3 h-3 rounded-full transition-all ${
-                  isRunning
-                    ? "bg-theme-status-running shadow-lg shadow-[rgba(var(--status-running-rgb),0.5)]"
-                    : "bg-theme-status-stopped"
-                }`}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h3 className="font-semibold text-theme-text-primary text-lg wrap-anywhere">
-                {distro.name}
-              </h3>
-              <p className="text-xs font-mono text-theme-text-muted mt-0.5 wrap-anywhere">
-                {distro.osInfo ? (
-                  <span className="text-theme-text-secondary">{distro.osInfo}</span>
-                ) : (
-                  <span>WSL {distro.version}</span>
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="ms-auto flex max-w-full items-center gap-0.5 @xs:gap-1 self-stretch">
-            <span className="min-w-min max-w-11 @xs:max-w-24 text-end text-xs font-medium text-theme-text-secondary">
-              {t('card.keepAlive')}
-            </span>
-            <KeepAliveHelp id={helpId} />
-            <button
-              type="button"
-              role="switch"
-              aria-checked={keepAliveEnabled}
-              aria-label={t('card.keepAlive')}
-              aria-describedby={helpId}
-              aria-busy={keepAlivePending}
-              onClick={() => setKeepAliveDistro(distro.name, distro.id, !keepAliveEnabled)}
-              disabled={isDisabled || keepAlivePending}
-              data-testid="keep-alive-toggle"
-              className={`relative inline-flex items-center h-6 w-11 rounded-full transition-colors shrink-0 ${
-                keepAliveEnabled ? "bg-theme-accent-primary" : "bg-theme-border-secondary"
-              } ${isDisabled || keepAlivePending ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-            >
-              <span
-                className={`inline-block w-4 h-4 rounded-full bg-white transition-transform ${
-                  keepAliveEnabled ? "translate-x-6 rtl:-translate-x-6" : "translate-x-1 rtl:-translate-x-1"
-                }`}
-              />
-            </button>
-          </div>
-        </div>
+        <DistroCardHeading
+          distro={distro}
+          enabled={keepAliveEnabled}
+          pending={keepAlivePending}
+          disabled={isDisabled}
+          onToggle={() => setKeepAliveDistro(distro.name, distro.id, !keepAliveEnabled)}
+        />
 
         {/* Telemetry section */}
         <div className="grid grid-cols-3 gap-4 mt-auto mb-4 p-2.5 bg-theme-bg-primary/50 rounded-lg border border-theme-border-primary">

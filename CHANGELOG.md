@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Features
 
-- Use **Keep running** beside a distribution’s name to keep it active after the last terminal closes. The switch remembers your choice through renames and leaves stopped distributions alone. Open the **?** for help. Two rows of cards fit at the default window size (#201, #231).
+- Use **Keep running** beside a distribution’s name to keep it active after the last terminal closes. The switch remembers your choice through renames and leaves stopped distributions alone. Open the **?** for help. Hover over, focus or tap a shortened distribution name to see it in full. Two rows of cards fit at the default window size (#201, #231).
 - Choose **Українська** in Settings to use WSL UI in Ukrainian. Installation and setup prompts also have updated translations in other languages (#221).
 - RLC (Rocky Linux from CIQ) now appears in the Red Hat family with its own logo (#211, #212).
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { DistroCard } from './DistroCard';
 import { DistroList } from './DistroList';
 import { useDistroStore } from '../store/distroStore';
@@ -170,6 +170,65 @@ describe('DistroCard', () => {
       fireEvent.click(screen.getByTitle('Delete distribution'));
       fireEvent.click(screen.getByText('Cancel'));
       expect(screen.queryByText('Delete Distribution')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Distribution name', () => {
+    it('leaves a name that fits as a plain heading', () => {
+      render(<DistroCard distro={runningDistro} />);
+      const title = screen.getByRole('heading', { name: runningDistro.name });
+      expect(title.querySelector('button')).toBeNull();
+      fireEvent.pointerEnter(title);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('reveals a clipped name on hover, focus and tap and closes when it fits again', () => {
+      const name = 'DebianBookwormDevelopmentEnvironmentForProductionDataEngineering';
+      const scroll = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(520);
+      const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(180);
+      let resize: () => void;
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resize = callback; }
+        observe() {}
+        disconnect() {}
+      });
+      try {
+        render(<DistroCard distro={{ ...stoppedDistro, name }} />);
+        const button = screen.getByRole('button', { name });
+        expect(button).not.toHaveAttribute('title');
+        expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+        fireEvent.pointerEnter(button);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(name);
+        fireEvent.pointerLeave(button);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+
+        fireEvent.focus(button);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(name);
+        fireEvent.keyDown(button, { key: 'Escape' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.blur(button);
+        fireEvent.click(button);
+        fireEvent.pointerLeave(button);
+        expect(screen.getByRole('tooltip')).toBeVisible();
+        fireEvent.pointerDown(document.body);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.click(button);
+        fireEvent.click(screen.getByTestId('keep-alive-help'));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/hidden WSL session/);
+        fireEvent.click(button);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(name);
+        width.mockReturnValue(560);
+        act(() => resize());
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        expect(screen.queryByRole('button', { name })).toBeNull();
+        expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+        expect(mockToggle).not.toHaveBeenCalled();
+        expect(mockStartDistro).not.toHaveBeenCalled();
+      } finally {
+        width.mockRestore();
+        scroll.mockRestore();
+        vi.unstubAllGlobals();
+      }
     });
   });
 

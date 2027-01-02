@@ -271,7 +271,7 @@ body.popup-window-transparent-surface #popup-root {
   border: 1px solid rgba(var(--accent-primary-rgb), 0.1);
   border-radius: 12px;
   backdrop-filter: blur(10px);
-  transition: all 0.2s ease-out;
+  transition: border-color 0.2s ease-out, box-shadow 0.2s ease-out, transform 0.2s ease-out;
   position: relative;
 }
 
