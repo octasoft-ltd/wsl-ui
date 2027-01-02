@@ -178,16 +178,6 @@ jobs:
           CI: true
           WSL_MOCK: "1"
 
-      - name: Check desktop test startup
-        if: matrix.shard != 'smoke'
-        timeout-minutes: 5
-        shell: pwsh
-        run: gsudo --integrity Medium npm.cmd run test:e2e -- --spec src/test/e2e/specs/distro-name-spaces.spec.ts
-        env:
-          CI: true
-          WSL_MOCK: "1"
-          VERBOSE: "1"
-
       - name: Run E2E tests
         if: matrix.shard != 'smoke'
         # wdio.conf.ts owns driver startup, runtime matching, and cleanup.

@@ -62,6 +62,35 @@ describe("Quick Actions Menu", () => {
       await expect(menu).toBeDisplayed();
     });
 
+    it("dispatches Rename once after the first menu loses native focus", async () => {
+      type Trace = { shown: string[]; closed: string[]; actions: string[][] };
+      type TestWindow = Window & { __menuTrace?: Trace };
+      await browser.execute(async () => {
+        // @ts-expect-error - Tauri global API is enabled in the desktop app.
+        const { event, window: windows } = window.__TAURI__;
+        const main = windows.getCurrentWindow();
+        const trace: Trace = { shown: [], closed: [], actions: [] };
+        (window as TestWindow).__menuTrace = trace;
+        type MenuEvent = { payload: { sessionId: string; actionId: string } };
+        await event.listen("popup-content-ready", ({ payload }: MenuEvent) => trace.shown.push(payload.sessionId));
+        await event.listen("popup-close", ({ payload }: MenuEvent) => trace.closed.push(payload.sessionId));
+        await event.listen("popup-action-selected", ({ payload }: MenuEvent) => {
+          trace.actions.push([payload.sessionId, payload.actionId]);
+        });
+        // Return focus to the main window exactly once as the first menu opens.
+        await main.once("tauri://blur", () => main.setFocus());
+      });
+
+      await actions.openRenameDialog("Debian");
+      const trace = await browser.execute(() => (window as TestWindow).__menuTrace);
+      if (!trace) throw new Error("Lost the main WebView during menu activation");
+      expect(trace.shown).toHaveLength(2);
+      expect(trace.shown[0]).not.toBe(trace.shown[1]);
+      expect(trace.closed).toEqual([trace.shown[0]]);
+      expect(trace.actions).toEqual([[trace.shown[1], "manage:rename"]]);
+      await expect($(selectors.renameDialog)).toBeDisplayed();
+    });
+
     it("should close menu when clicking outside", async () => {
       await actions.openQuickActionsMenu("Ubuntu");
       const menu = await $(selectors.quickActionsMenu);
