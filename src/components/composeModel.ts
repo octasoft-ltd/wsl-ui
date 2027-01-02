@@ -600,9 +600,10 @@ export function setServiceField(
 /**
  * Write the argv list exactly as given. Trimming or dropping entries here would eat what the
  * user is typing: `sleep ` becomes `sleep` the moment the space is struck, so the rest of the
- * word lands in the same argument and the saved command is `sleep7200`. Blank rows are the
- * editor's business — it keeps them as a draft and does not write them — and repeated
- * arguments (`--header a --header b`) are legal and must survive.
+ * word lands in the same argument and the saved command is `sleep7200`. Empty strings are
+ * valid argv entries (`sh -c ""`), so the editor tracks which rows are committed versus
+ * still being drafted and only this function removes the section when there are no
+ * arguments left. Repeated arguments (`--header a --header b`) are legal and must survive.
  */
 export function setServiceCommandArgs(text: string, service: string, args: string[]): string {
   return edit(text, (doc) => {
@@ -613,7 +614,7 @@ export function setServiceCommandArgs(text: string, service: string, args: strin
       service,
       "command",
       (section) => sectionEditable(section, isScalarValue),
-      args.some((arg) => arg !== "") ? args : null,
+      args.length ? args : null,
     );
   });
 }

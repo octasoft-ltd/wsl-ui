@@ -2981,27 +2981,73 @@ struct StartGuard {
     as_root: bool,
 }
 
+/// 128 bits of OS randomness rendered as hex. Stream PID files and daemon.json temp
+/// names must not be guessable by another user who can create entries in `/tmp` or
+/// `/etc/docker`; process id and a counter are not enough.
+fn random_token() -> Option<String> {
+    let mut bytes = [0u8; 16];
+    #[cfg(windows)]
+    {
+        #[link(name = "bcrypt")]
+        extern "system" {
+            fn BCryptGenRandom(
+                algorithm: *mut core::ffi::c_void,
+                buffer: *mut u8,
+                length: u32,
+                flags: u32,
+            ) -> i32;
+        }
+        const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+        // SAFETY: `bytes` is a valid writable buffer of `length`; a null algorithm with
+        // the system-preferred-RNG flag is the documented way to ask BCrypt for entropy.
+        let status = unsafe {
+            BCryptGenRandom(
+                core::ptr::null_mut(),
+                bytes.as_mut_ptr(),
+                bytes.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        use std::io::Read;
+        std::fs::File::open("/dev/urandom")
+            .ok()?
+            .read_exact(&mut bytes)
+            .ok()?;
+    }
+    Some(bytes.iter().map(|byte| format!("{:02x}", byte)).collect())
+}
+
 impl StartGuard {
     /// Marks the start as pending *before* any slow work so a stop that races
     /// the spawn can record a cancellation for it.
-    fn begin(key: StreamKey, session: u64, as_root: bool) -> Self {
+    fn begin(key: StreamKey, session: u64, as_root: bool) -> Result<Self, DockerError> {
+        let token = random_token().ok_or_else(|| {
+            DockerError::new(
+                DockerErrorKind::CommandFailed,
+                "could not generate a private stream token",
+            )
+        })?;
         lock_hub()
             .pending
             .entry(key.clone())
             .or_default()
             .insert(session);
-        Self {
+        Ok(Self {
             key,
             session,
             registered: false,
             child: None,
-            pid_file: format!(
-                "/tmp/.wsl-ui-docker-{}-{}.pid",
-                std::process::id(),
-                next_generation()
-            ),
+            // A private per-stream directory; the random token is not predictable, and
+            // the wrapper creates the directory with mode 0700 before writing the PID.
+            pid_file: format!("/tmp/wsl-ui-docker-{}/pid", token),
             as_root,
-        }
+        })
     }
 
     /// Registration under one lock: reject a cancelled or stale-epoch start,
@@ -3077,29 +3123,86 @@ fn kill_child(mut child: std::process::Child) {
 /// the wrapper a session/group leader so a cancel can terminate the whole tree
 /// inside the distribution, not only the Windows-side `wsl.exe` client.
 const STREAM_WRAPPER: &str = r#"p="$1"; shift
+d=${p%/*}
+umask 077
+mkdir -m 700 "$d" || exit 1
 if setsid -w true 2>/dev/null; then
-  exec setsid -w sh -c 'f=$1; shift; umask 077; set -C; echo $$ > "$f" || exit 1; "$@"; rc=$?; rm -f "$f"; exit $rc' wsl-ui-stream "$p" "$@"
+  exec setsid -w sh -c 'f=$1; shift; d=${f%/*}; umask 077; set -C; echo $$ > "$f" || { rmdir "$d" 2>/dev/null; exit 1; }; "$@"; rc=$?; rm -f "$f"; rmdir "$d" 2>/dev/null; exit $rc' wsl-ui-stream "$p" "$@"
 fi
-umask 077; set -C; echo $$ > "$p" || exit 1
+set -C; echo $$ > "$p" || { rmdir "$d" 2>/dev/null; exit 1; }
 "$@" & c=$!
-trap 'kill -s TERM "$c" 2>/dev/null; wait "$c" 2>/dev/null; rm -f "$p"; exit 143' TERM INT
+trap 'kill -s TERM "$c" 2>/dev/null; wait "$c" 2>/dev/null; rm -f "$p"; rmdir "$d" 2>/dev/null; exit 143' TERM INT
 wait "$c"; rc=$?
 rm -f "$p"
+rmdir "$d" 2>/dev/null
 exit $rc"#;
 
 /// Runs in a *new* WSL process only when the distribution is still running, so
 /// cancellation never starts a stopped distribution as a side effect.
 const STREAM_STOP_SCRIPT: &str = r#"p="$1"; shift
-[ -f "$p" ] || exit 0
+d=${p%/*}
+uid=$(id -u) || exit 0
+# The directory must be ours, a real directory, and inaccessible to anyone else. A
+# caller who pre-created an entry in shared /tmp therefore cannot hand us a PID file.
+[ -d "$d" ] && [ ! -L "$d" ] || exit 0
+[ "$(stat -c %u -- "$d" 2>/dev/null)" = "$uid" ] || exit 0
+case "$(stat -c %a -- "$d" 2>/dev/null)" in 700|0700) ;; *) exit 0;; esac
+# Cancellation can race the wrapper's first instruction: wait briefly for the PID.
+i=0
+while [ ! -f "$p" ] && [ "$i" -lt 10 ]; do sleep 0.05; i=$((i+1)); done
+[ -f "$p" ] && [ ! -L "$p" ] || { rmdir "$d" 2>/dev/null; exit 0; }
+[ "$(stat -c %u -- "$p" 2>/dev/null)" = "$uid" ] || exit 0
+case "$(stat -c %a -- "$p" 2>/dev/null)" in 600|0600) ;; *) exit 0;; esac
 pid=$(cat "$p" 2>/dev/null) || exit 0
 case "$pid" in ''|*[!0-9]*) exit 0;; esac
-kill -s TERM -- "-$pid" 2>/dev/null
+[ "$pid" -gt 1 ] || exit 0
+pgrp=""
+check() {
+  [ -d "$d" ] && [ ! -L "$d" ] || return 1
+  [ "$(stat -c %u -- "$d" 2>/dev/null)" = "$uid" ] || return 1
+  [ -f "$p" ] && [ ! -L "$p" ] || return 1
+  [ "$(stat -c %u -- "$p" 2>/dev/null)" = "$uid" ] || return 1
+  [ -r "/proc/$pid/cmdline" ] || return 1
+  # The process must belong to the same identity that owns the private directory.
+  [ "$(stat -c %u -- "/proc/$pid" 2>/dev/null)" = "$uid" ] || return 1
+  s=$(cat "/proc/$pid/stat" 2>/dev/null) || return 1
+  rest=${s##*) }
+  set -- $rest
+  [ "$#" -ge 3 ] || return 1
+  pgrp=$3
+  [ "$pgrp" -gt 1 ] 2>/dev/null || return 1
+  # Only our wrapper is allowed: cmdline must carry the exact marker and this stream's
+  # private PID path as separate argv entries, not an unrelated process with any PID.
+  marker=0
+  file=0
+  cmd=$(tr '\000' '\n' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
+  oldifs=$IFS
+  IFS='
+'
+  for arg in $cmd; do
+    [ "$arg" = "wsl-ui-stream" ] && marker=1
+    [ "$arg" = "$p" ] && file=1
+  done
+  IFS=$oldifs
+  [ "$marker" -eq 1 ] && [ "$file" -eq 1 ]
+}
+check || exit 0
+if [ "$pgrp" = "$pid" ]; then
+  kill -s TERM -- "-$pid" 2>/dev/null
+fi
 kill -s TERM "$pid" 2>/dev/null
 i=0
 while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
-kill -s KILL -- "-$pid" 2>/dev/null
-kill -s KILL "$pid" 2>/dev/null
+# Re-check before the un-catchable signal: the wrapper may have exited and its PID
+# could have been reused since the first check.
+if check; then
+  if [ "$pgrp" = "$pid" ]; then
+    kill -s KILL -- "-$pid" 2>/dev/null
+  fi
+  kill -s KILL "$pid" 2>/dev/null
+fi
 rm -f "$p"
+rmdir "$d" 2>/dev/null
 exit 0"#;
 
 /// Terminate the process group inside the distribution before killing the
@@ -3423,7 +3526,7 @@ pub async fn docker_stats_start(
         // Mark the start pending before any slow work; the guard owns the
         // child from spawn on and kills it if registration never happens.
         let key = stream_key("stats", &distro);
-        let mut guard = StartGuard::begin(key.clone(), session, false);
+        let mut guard = StartGuard::begin(key.clone(), session, false)?;
         // Capture the window epoch before the slow spawn so a shutdown that
         // happens while we spawn makes the registration below discard itself.
         let epoch = current_epoch();
@@ -3671,7 +3774,7 @@ pub async fn docker_image_pull_start(
         }
 
         let key = stream_key("pull", &distro);
-        let mut guard = StartGuard::begin(key.clone(), session, false);
+        let mut guard = StartGuard::begin(key.clone(), session, false)?;
         let epoch = current_epoch();
 
         // The pending entry and the epoch are taken *before* the readiness check: a tab
@@ -3803,7 +3906,7 @@ fn run_task_stream(
     }
 
     let key = stream_key("task", &distro);
-    let mut guard = StartGuard::begin(key.clone(), session, as_root);
+    let mut guard = StartGuard::begin(key.clone(), session, as_root)?;
     let epoch = current_epoch();
     // The command line is shown even when the readiness check below fails, so
     // the UI can put the failure next to what was actually attempted.
@@ -4054,7 +4157,7 @@ pub async fn docker_events_start(
             ));
         }
         let key = stream_key("events", &distro);
-        let mut guard = StartGuard::begin(key.clone(), session, false);
+        let mut guard = StartGuard::begin(key.clone(), session, false)?;
         let epoch = current_epoch();
         ensure_distro_running(&distro)?;
         let args = vec![
@@ -4173,7 +4276,7 @@ fn run_log_stream(
     }
 
     let key = stream_key("logs", distro);
-    let mut guard = StartGuard::begin(key.clone(), session, false);
+    let mut guard = StartGuard::begin(key.clone(), session, false)?;
     let epoch = current_epoch();
 
     // The pending entry and the epoch are taken *before* the readiness check: a tab
@@ -4641,7 +4744,20 @@ pub async fn docker_compose_logs_start(
 // ==================== Engine configuration ====================
 
 const DAEMON_JSON: &str = "/etc/docker/daemon.json";
-const DAEMON_JSON_TMP: &str = "/etc/docker/daemon.json.wsl-ui-tmp";
+
+/// Each save gets its own temp name. Saves are not serialized across panel mounts, so
+/// a shared fixed temp file lets two overlapping requests overwrite or move each
+/// other's content (or leave mixed JSON that stops Docker from starting). The final
+/// rename is atomic within `/etc/docker`, so the last completed save wins cleanly.
+fn daemon_json_temp_path() -> Result<String, DockerError> {
+    let token = random_token().ok_or_else(|| {
+        DockerError::new(
+            DockerErrorKind::CommandFailed,
+            "could not generate a temporary daemon.json name",
+        )
+    })?;
+    Ok(format!("/etc/docker/daemon.json.wsl-ui-tmp-{token}"))
+}
 
 fn engine_config_get(distro: &str) -> Result<String, DockerError> {
     validate_distro(distro)?;
@@ -4654,7 +4770,7 @@ fn engine_config_get(distro: &str) -> Result<String, DockerError> {
         return Ok(output.stdout);
     }
     let combined = format!("{}{}", output.stderr, output.stdout).to_lowercase();
-    if combined.contains("no such file") || combined.contains("cannot open") {
+    if combined.contains("no such file") || combined.contains("does not exist") {
         // A missing daemon.json is Docker's default configuration.
         return Ok(String::new());
     }
@@ -4663,7 +4779,10 @@ fn engine_config_get(distro: &str) -> Result<String, DockerError> {
 
 fn validate_daemon_json(content: &str) -> Result<(), DockerError> {
     if content.trim().is_empty() {
-        return Ok(());
+        return Err(DockerError::new(
+            DockerErrorKind::InvalidArgument,
+            "daemon.json content is empty",
+        ));
     }
     let value: Value = serde_json::from_str(content).map_err(|error| {
         DockerError::new(
@@ -4690,12 +4809,7 @@ fn engine_config_save(distro: &str, content: &str) -> Result<(), DockerError> {
     }
     validate_daemon_json(content)?;
     ensure_distro_running(distro)?;
-    let body = if content.trim().is_empty() {
-        "{}"
-    } else {
-        content
-    };
-    engine_config_write(distro, body)
+    engine_config_write(distro, content)
 }
 
 /// The mode to give the replacement `daemon.json`: the one the file has now, or
@@ -4730,6 +4844,7 @@ fn daemon_json_mode(distro: &str) -> String {
 }
 
 fn engine_config_write(distro: &str, body: &str) -> Result<(), DockerError> {
+    let tmp = daemon_json_temp_path()?;
     let mkdir = wsl_executor()
         .exec_program_with_stdin(distro, None, "mkdir", &["-p", "--", "/etc/docker"], &[], true, 30)
         .map_err(|error| map_wsl_error(distro, error))?;
@@ -4744,14 +4859,14 @@ fn engine_config_write(distro: &str, body: &str) -> Result<(), DockerError> {
     // written into it.
     let mode = daemon_json_mode(distro);
     let touch = wsl_executor()
-        .exec_program_with_stdin(distro, None, "touch", &["--", DAEMON_JSON_TMP], &[], true, 30)
+        .exec_program_with_stdin(distro, None, "touch", &["--", tmp.as_str()], &[], true, 30)
         .map_err(|error| map_wsl_error(distro, error))?;
     let chmod = wsl_executor()
         .exec_program_with_stdin(
             distro,
             None,
             "chmod",
-            &[mode.as_str(), "--", DAEMON_JSON_TMP],
+            &[mode.as_str(), "--", tmp.as_str()],
             &[],
             true,
             30,
@@ -4764,7 +4879,7 @@ fn engine_config_write(distro: &str, body: &str) -> Result<(), DockerError> {
             distro,
             None,
             "rm",
-            &["-f", "--", DAEMON_JSON_TMP],
+            &["-f", "--", tmp.as_str()],
             &[],
             true,
             30,
@@ -4780,13 +4895,22 @@ fn engine_config_write(distro: &str, body: &str) -> Result<(), DockerError> {
             distro,
             None,
             "tee",
-            &["--", DAEMON_JSON_TMP],
+            &["--", tmp.as_str()],
             lined.as_bytes(),
             true,
             30,
         )
         .map_err(|error| map_wsl_error(distro, error))?;
     if !write.success {
+        let _ = wsl_executor().exec_program_with_stdin(
+            distro,
+            None,
+            "rm",
+            &["-f", "--", tmp.as_str()],
+            &[],
+            true,
+            30,
+        );
         return Err(classify_failure(distro, &write.stderr, &write.stdout));
     }
     let rename = wsl_executor()
@@ -4794,13 +4918,22 @@ fn engine_config_write(distro: &str, body: &str) -> Result<(), DockerError> {
             distro,
             None,
             "mv",
-            &["-f", "--", DAEMON_JSON_TMP, DAEMON_JSON],
+            &["-f", "--", tmp.as_str(), DAEMON_JSON],
             &[],
             true,
             30,
         )
         .map_err(|error| map_wsl_error(distro, error))?;
     if !rename.success {
+        let _ = wsl_executor().exec_program_with_stdin(
+            distro,
+            None,
+            "rm",
+            &["-f", "--", tmp.as_str()],
+            &[],
+            true,
+            30,
+        );
         return Err(classify_failure(distro, &rename.stderr, &rename.stdout));
     }
     Ok(())
@@ -5568,7 +5701,7 @@ mod tests {
 
         // A stop that races a pending start records the cancellation, and the
         // unregistered start's guard then clears it on drop.
-        let guard = StartGuard::begin(key.clone(), 60, false);
+        let guard = StartGuard::begin(key.clone(), 60, false).expect("generate stream token");
         assert!(lock_hub()
             .pending
             .get(&key)
@@ -5588,6 +5721,29 @@ mod tests {
             .cancelled
             .get(&key)
             .map_or(true, |s| s.is_empty()));
+    }
+
+    #[test]
+    fn stream_pid_paths_and_daemon_temp_names_are_unpredictable_per_request() {
+        let key = stream_key("stats", "token-test-distro");
+        let first_guard = StartGuard::begin(key.clone(), 101, false).expect("stream token");
+        let second_guard = StartGuard::begin(key.clone(), 102, true).expect("stream token");
+        assert_ne!(first_guard.pid_file, second_guard.pid_file);
+        assert!(first_guard.pid_file.starts_with("/tmp/wsl-ui-docker-"));
+        assert!(first_guard.pid_file.ends_with("/pid"));
+        // The private directory is what stops another user pre-creating the PID file;
+        // the stop script verifies ownership/identity before either signal.
+        assert!(STREAM_WRAPPER.contains("mkdir -m 700"));
+        assert!(STREAM_STOP_SCRIPT.contains("stat -c %u"));
+        assert!(STREAM_STOP_SCRIPT.contains("wsl-ui-stream"));
+        drop(first_guard);
+        drop(second_guard);
+
+        let first_temp = daemon_json_temp_path().expect("daemon temp token");
+        let second_temp = daemon_json_temp_path().expect("daemon temp token");
+        assert_ne!(first_temp, second_temp);
+        assert!(first_temp.starts_with("/etc/docker/daemon.json.wsl-ui-tmp-"));
+        assert!(second_temp.starts_with("/etc/docker/daemon.json.wsl-ui-tmp-"));
     }
 
     #[test]
@@ -6124,7 +6280,8 @@ mod tests {
         assert!(validate_daemon_json("{\"log-driver\":\"json-file\"}").is_ok());
         assert!(validate_daemon_json("[]").is_err());
         assert!(validate_daemon_json("{").is_err());
-        assert!(validate_daemon_json("").is_ok());
+        // An empty editor is not a request to replace daemon.json with `{}`.
+        assert!(validate_daemon_json("").is_err());
         assert!(validate_registry("registry.example.com:5000").is_ok());
         assert!(validate_registry("-x").is_err());
     }

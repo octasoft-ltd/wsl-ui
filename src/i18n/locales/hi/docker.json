@@ -276,6 +276,7 @@
     "deleteTitle": "Delete stack",
     "deleteMessage": "Stop the stack \"{{project}}\" and delete its Compose file? Containers and networks are removed; named volumes stay.",
     "savedOnly": "सहेजा गया, अभी शुरू नहीं हुआ",
+    "externalStackHint": "Discovered from container labels - not saved by this app. Manage it from its original Compose directory.",
     "templateNote": "टेम्पलेट पोर्ट केवल 127.0.0.1 पर प्रकाशित करते हैं और प्लेसहोल्डर पासवर्ड उपयोग करते हैं; वास्तविक उपयोग से पहले दोनों बदलें।",
     "mode": {
       "form": "फ़ॉर्म",
@@ -295,6 +296,7 @@
     "serviceNameHint": "अक्षर या अंक से शुरू; फिर अक्षर, अंक, बिंदु, डैश या अंडरस्कोर।",
     "removeService": "सेवा हटाएँ",
     "addVolume": "वॉल्यूम जोड़ें",
+    "resourceNameLockedHint": "Existing volume and network names are locked here so their settings and service references stay intact. Rename them in YAML.",
     "field": {
       "service": "सेवा",
       "command": "कमांड",

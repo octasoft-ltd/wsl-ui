@@ -276,6 +276,7 @@
     "deleteTitle": "Delete stack",
     "deleteMessage": "Stop the stack \"{{project}}\" and delete its Compose file? Containers and networks are removed; named volumes stay.",
     "savedOnly": "已儲存，尚未啟動",
+    "externalStackHint": "Discovered from container labels - not saved by this app. Manage it from its original Compose directory.",
     "templateNote": "範本連接埠僅發布至 127.0.0.1，密碼為佔位值；正式使用前請一併修改。",
     "mode": {
       "form": "表單",
@@ -295,6 +296,7 @@
     "serviceNameHint": "以字母或數字開頭，之後可用字母、數字、點、短橫線與底線。",
     "removeService": "移除服務",
     "addVolume": "新增儲存區",
+    "resourceNameLockedHint": "Existing volume and network names are locked here so their settings and service references stay intact. Rename them in YAML.",
     "field": {
       "service": "服務",
       "command": "命令",

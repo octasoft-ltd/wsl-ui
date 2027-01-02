@@ -420,11 +420,20 @@ describe("arguments and network spellings", () => {
     expect(parseCompose(repeated).services[0].commandArgs).toEqual(["nginx", "-g", "a", "-g", "b"]);
   });
 
-  it("removes the command only when every row is blank", () => {
+  it("removes the command only when there are no rows, and keeps explicit empty arguments", () => {
     const source = 'services:\n  web:\n    image: nginx\n    command: ["sleep"]\n';
-    expect(setServiceCommandArgs(source, "web", ["", ""])).toBe(
+    expect(setServiceCommandArgs(source, "web", [])).toBe(
       "services:\n  web:\n    image: nginx\n",
     );
+    // `sh -c ""` is a valid exec-form command: an empty argument must not be mistaken for
+    // an unfinished editor row and silently dropped when another argument is edited.
+    const emptyArgs = setServiceCommandArgs(source, "web", ["sh", "-c", "", "echo hello"]);
+    expect(parseCompose(emptyArgs).services[0].commandArgs).toEqual([
+      "sh",
+      "-c",
+      "",
+      "echo hello",
+    ]);
   });
 
   it("does not lock an ordinary network declaration", () => {

@@ -276,6 +276,7 @@
     "deleteTitle": "Delete stack",
     "deleteMessage": "Stop the stack \"{{project}}\" and delete its Compose file? Containers and networks are removed; named volumes stay.",
     "savedOnly": "Salvato, non ancora avviato",
+    "externalStackHint": "Discovered from container labels - not saved by this app. Manage it from its original Compose directory.",
     "templateNote": "Le porte del modello pubblicano solo su 127.0.0.1 e usano password segnaposto; modificale entrambe prima dell'uso reale.",
     "mode": {
       "form": "Modulo",
@@ -295,6 +296,7 @@
     "serviceNameHint": "Inizia con una lettera o una cifra; poi lettere, cifre, punto, trattino o underscore.",
     "removeService": "Rimuovi servizio",
     "addVolume": "Aggiungi volume",
+    "resourceNameLockedHint": "Existing volume and network names are locked here so their settings and service references stay intact. Rename them in YAML.",
     "field": {
       "service": "Servizio",
       "command": "Comando",

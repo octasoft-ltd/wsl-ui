@@ -81,6 +81,40 @@ function useRowList<T>(
   return [rows, update] as const;
 }
 
+interface ArgRow {
+  value: string;
+  /**
+   * Existing arguments and rows the user has started typing belong to argv; a freshly
+   * added untouched row is only a draft and is not written until it gets a value.
+   */
+  committed: boolean;
+}
+
+function useArgRows(values: string[], write: (args: string[]) => void) {
+  const [rows, setRows] = useState<ArgRow[]>(() =>
+    values.map((value) => ({ value, committed: true })),
+  );
+  const derivedKey = JSON.stringify(values);
+  const echoed = useRef(derivedKey);
+  useEffect(() => {
+    if (derivedKey === echoed.current) return;
+    echoed.current = derivedKey;
+    setRows(values.map((value) => ({ value, committed: true })));
+    // `values` is re-created by the parse on every render; its stringified form is the
+    // identity that tells us whether an external edit (YAML tab) replaced the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [derivedKey]);
+  const update = (next: ArgRow[]) => {
+    const committed = next.filter((row) => row.committed).map((row) => row.value);
+    const nextKey = JSON.stringify(committed);
+    setRows(next);
+    if (nextKey === echoed.current) return;
+    echoed.current = nextKey;
+    write(committed);
+  };
+  return [rows, update] as const;
+}
+
 function ConflictNote({ fields }: { fields: string[] }) {
   const { t } = useTranslation("docker");
   return (
@@ -123,20 +157,31 @@ function ArgumentList({
   addLabel: string;
   removeLabel: string;
 }) {
-  const [rows, setRows] = useRowList(values, onChange, (arg) => arg === "");
+  const [rows, update] = useArgRows(values, onChange);
   return (
     <div className="space-y-1.5" data-testid={`compose-arguments-${name}`}>
       <p className="text-[11px] font-mono uppercase tracking-wider text-theme-text-muted">{label}</p>
-      {rows.map((arg, index) => (
+      {rows.map((row, index) => (
         <div key={index} className="flex items-center gap-2" data-testid={`compose-arg-${name}-${index}`}>
           <Input
             size="sm"
             className="flex-1"
-            value={arg}
+            value={row.value}
             disabled={disabled}
             spellCheck={false}
             onChange={(event) =>
-              setRows(rows.map((item, i) => (i === index ? event.target.value : item)))
+              update(
+                rows.map((item, i) =>
+                  i === index
+                    ? {
+                        value: event.target.value,
+                        // Clearing a committed argument keeps it as a real empty argv
+                        // entry; clearing an untouched draft just makes it a draft again.
+                        committed: item.committed || event.target.value !== "",
+                      }
+                    : item,
+                ),
+              )
             }
             data-testid={`compose-arg-value-${name}-${index}`}
           />
@@ -146,7 +191,7 @@ function ArgumentList({
             variant="ghost"
             size="sm"
             disabled={disabled}
-            onClick={() => setRows(rows.filter((_, i) => i !== index))}
+            onClick={() => update(rows.filter((_, i) => i !== index))}
             data-testid={`compose-arg-remove-${name}-${index}`}
           />
         </div>
@@ -155,7 +200,7 @@ function ArgumentList({
         variant="secondary"
         size="sm"
         disabled={disabled}
-        onClick={() => setRows([...rows, ""])}
+        onClick={() => update([...rows, { value: "", committed: false }])}
         data-testid={`compose-arg-add-${name}`}
       >
         {addLabel}
@@ -561,6 +606,12 @@ function syncResources(
   current: string[],
   next: string[],
 ): string {
+  if (
+    current.length === next.length &&
+    current.every((name, index) => name === next[index])
+  ) {
+    return content;
+  }
   let text = content;
   for (const name of current) {
     if (!next.includes(name)) text = setProjectResource(text, kind, name, false);
@@ -653,6 +704,8 @@ export function ComposeForm({
           disabled={disabled}
           addLabel={t("compose.addVolume")}
           removeLabel={t("create.removeRow")}
+          lockValues
+          lockHint={t("compose.resourceNameLockedHint")}
           onChange={(names) => onChange(syncResources(content, "volume", model.volumeNames, names))}
         />
         <StringListField
@@ -663,6 +716,8 @@ export function ComposeForm({
           disabled={disabled}
           addLabel={t("create.networkAdd")}
           removeLabel={t("create.removeRow")}
+          lockValues
+          lockHint={t("compose.resourceNameLockedHint")}
           onChange={(names) => onChange(syncResources(content, "network", model.networkNames, names))}
         />
       </div>

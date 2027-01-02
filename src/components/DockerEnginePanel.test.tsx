@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { dockerService } from "../services/dockerService";
 import { useDockerStore } from "../store/dockerStore";
+import { useDockerEngineDraftStore } from "../store/dockerEngineDraftStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import { DEFAULT_POLLING_INTERVALS } from "../types/polling";
@@ -46,6 +47,7 @@ async function editor(): Promise<HTMLTextAreaElement> {
 
 describe("DockerEnginePanel form view", () => {
   beforeEach(() => {
+    useDockerEngineDraftStore.getState().clear();
     vi.mocked(dockerService.engineConfigGet).mockReset();
     vi.mocked(dockerService.engineConfigSave).mockReset();
   });
@@ -155,6 +157,40 @@ describe("DockerEnginePanel form view", () => {
     expect(screen.getByTestId("docker-list-dns-draft")).toBeDisabled();
     expect(screen.getByTestId("docker-list-dns-add")).toBeDisabled();
   });
+
+  it("keeps Save disabled when the first read of daemon.json fails", async () => {
+    vi.mocked(dockerService.engineConfigGet).mockRejectedValue({
+      kind: "commandFailed",
+      message: "reading daemon.json timed out",
+    });
+    render(<DockerEnginePanel distro="Ubuntu" containers={[]} busy={false} />);
+
+    expect(await screen.findByText("reading daemon.json timed out")).toBeInTheDocument();
+    expect(screen.getByTestId("docker-engine-config-save")).toBeDisabled();
+    expect(await editor()).toBeDisabled();
+    // Even a direct click cannot write an empty draft over the unread file.
+    fireEvent.click(screen.getByTestId("docker-engine-config-save"));
+    expect(dockerService.engineConfigSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unsaved daemon.json draft when the panel remounts", async () => {
+    vi.mocked(dockerService.engineConfigGet)
+      .mockResolvedValueOnce('{"data-root":"/var/lib/docker"}\n')
+      .mockResolvedValueOnce('{"data-root":"/fresh-from-disk"}\n');
+    const first = render(<DockerEnginePanel distro="Ubuntu" containers={[]} busy={false} />);
+
+    fireEvent.change(await editor(), {
+      target: { value: '{"data-root":"/srv/my-unsaved-draft"}' },
+    });
+    first.unmount();
+
+    // This is what happens when Docker becomes ready during recovery, or the user leaves
+    // the Engine tab and comes back: a new panel mount for the same distribution.
+    render(<DockerEnginePanel distro="Ubuntu" containers={[]} busy={false} />);
+    expect(await editor()).toHaveValue('{"data-root":"/srv/my-unsaved-draft"}');
+    expect(dockerService.engineConfigGet).toHaveBeenCalledTimes(1);
+    expect(dockerService.engineConfigGet).toHaveBeenCalledWith("Ubuntu");
+  });
 });
 
 describe("DockerEnginePanel disk usage", () => {
@@ -162,6 +198,7 @@ describe("DockerEnginePanel disk usage", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    useDockerEngineDraftStore.getState().clear();
     vi.mocked(dockerService.systemDf).mockReset();
     vi.mocked(dockerService.engineConfigGet).mockReset();
     useDockerStore.setState({ engine: { distro: "Ubuntu", available: true, serverVersion: "27.1.1", error: null } });
@@ -344,6 +381,7 @@ describe("DockerEnginePanel disk usage", () => {
 
 describe("DockerEnginePanel distribution switch", () => {
   beforeEach(() => {
+    useDockerEngineDraftStore.getState().clear();
     vi.mocked(dockerService.engineConfigGet).mockReset();
     vi.mocked(dockerService.systemDf).mockReset();
   });

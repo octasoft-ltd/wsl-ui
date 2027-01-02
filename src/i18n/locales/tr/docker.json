@@ -276,6 +276,7 @@
     "deleteTitle": "Delete stack",
     "deleteMessage": "Stop the stack \"{{project}}\" and delete its Compose file? Containers and networks are removed; named volumes stay.",
     "savedOnly": "Kaydedildi, henüz başlatılmadı",
+    "externalStackHint": "Discovered from container labels - not saved by this app. Manage it from its original Compose directory.",
     "templateNote": "Şablon portları yalnızca 127.0.0.1 üzerinden yayın yapar ve yer tutucu parolalar kullanır; gerçek kullanımdan önce ikisini de değiştirin.",
     "mode": {
       "form": "Form",
@@ -295,6 +296,7 @@
     "serviceNameHint": "Harf veya rakamla başlar; sonra harf, rakam, nokta, tire veya alt çizgi.",
     "removeService": "Servisi kaldır",
     "addVolume": "Birim ekle",
+    "resourceNameLockedHint": "Existing volume and network names are locked here so their settings and service references stay intact. Rename them in YAML.",
     "field": {
       "service": "Servis",
       "command": "Komut",

@@ -276,6 +276,7 @@
     "deleteTitle": "删除编排",
     "deleteMessage": "停止编排 \"{{project}}\" 并删除它的 Compose 文件？容器和网络会被移除，命名卷保留。",
     "savedOnly": "已保存，尚未启动",
+    "externalStackHint": "从容器标签发现，不是由本应用保存的。请在其原始 Compose 目录中管理。",
     "templateNote": "模板端口仅发布到 127.0.0.1，密码为占位值；正式使用前请同时修改。",
     "mode": {
       "form": "表单",
@@ -295,6 +296,7 @@
     "serviceNameHint": "以字母或数字开头，之后可用字母、数字、点、短横和下划线。",
     "removeService": "删除服务",
     "addVolume": "添加数据卷",
+    "resourceNameLockedHint": "已有数据卷和网络名称在这里锁定，避免丢失设置和服务引用；请在 YAML 中重命名。",
     "field": {
       "service": "服务",
       "command": "命令",

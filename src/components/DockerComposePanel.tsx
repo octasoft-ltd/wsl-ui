@@ -471,6 +471,12 @@ export function DockerComposePanel({
         <div className="grid gap-3">
           {stacks.map((stack) => {
             const running = stack.containers.filter((container) => container.running).length;
+            // Stacks discovered only through container labels may have been started from
+            // any directory. Their Compose file is not the one this app knows how to read
+            // or save, so do not offer actions/editor controls that would use a missing
+            // `~/.wsl-ui/compose/<project>` path. The card stays visible for the container
+            // list; management happens in the stack's original directory.
+            const managed = savedProjects.includes(stack.project);
             return (
               <div key={stack.project} className="module-card p-4 space-y-3" data-testid={`docker-stack-${stack.project}`}>
                 <div className="flex items-center justify-between gap-3">
@@ -485,6 +491,7 @@ export function DockerComposePanel({
                           )}`}
                     </p>
                   </div>
+                  {managed && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button variant="secondary" size="sm" disabled={busy} onClick={() => void onAction(distro, stack.project, "up", compose.legacy)} data-testid={`docker-stack-up-${stack.project}`}>
                       {t("compose.up")}
@@ -498,7 +505,13 @@ export function DockerComposePanel({
                     </Button>
                     <IconButton icon={<TrashIcon size="sm" />} label={t("compose.delete")} variant="ghost" colorScheme="red" size="sm" disabled={busy} onClick={() => setDeleteTarget(stack.project)} />
                   </div>
+                  )}
                 </div>
+                {!managed && (
+                  <p className="text-[11px] text-theme-text-muted" data-testid={`docker-stack-external-${stack.project}`}>
+                    {t("compose.externalStackHint")}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-1.5">
                   {stack.containers.map((container) => (
                     <span

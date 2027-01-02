@@ -61,7 +61,18 @@ describe("DockerComposePanel stack list", () => {
 
   it("still lists stacks that only exist as container labels", () => {
     openPanel({ containers: [member("c1", "legacy")], savedProjects: [] });
-    expect(screen.getByTestId("docker-stack-legacy")).toBeInTheDocument();
+    const card = screen.getByTestId("docker-stack-legacy");
+    expect(card).toBeInTheDocument();
+    // Its Compose file is outside ~/.wsl-ui/compose/<project>, so actions that assume that
+    // path (and an editor that would create a blank definition) must not be offered.
+    expect(within(card).getByTestId("docker-stack-external-legacy")).toBeInTheDocument();
+    expect(within(card).queryByTestId("docker-stack-up-legacy")).not.toBeInTheDocument();
+    expect(within(card).queryByTestId("docker-stack-pull-legacy")).not.toBeInTheDocument();
+    expect(within(card).queryByTestId("docker-stack-edit-legacy")).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Restart" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Logs" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 
   it("shows the empty state only when there is nothing at all", () => {
@@ -204,7 +215,7 @@ describe("DockerComposePanel log stream", () => {
       .mockImplementation(async () => undefined);
     const stop = vi.spyOn(dockerService, "stopLogs").mockImplementation(async () => undefined);
     setVisibility("visible");
-    openPanel({ containers: [member("c1", "blog")] });
+    openPanel({ containers: [member("c1", "blog")], savedProjects: ["blog"] });
     fireEvent.click(within(screen.getByTestId("docker-stack-blog")).getByRole("button", { name: "Logs" }));
     await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
 

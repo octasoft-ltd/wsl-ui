@@ -276,6 +276,7 @@
     "deleteTitle": "Delete stack",
     "deleteMessage": "Stop the stack \"{{project}}\" and delete its Compose file? Containers and networks are removed; named volumes stay.",
     "savedOnly": "保存済み、未起動",
+    "externalStackHint": "Discovered from container labels - not saved by this app. Manage it from its original Compose directory.",
     "templateNote": "テンプレートのポートは 127.0.0.1 のみを公開し、パスワードは仮の値です。実使用前にどちらも変更してください。",
     "mode": {
       "form": "フォーム",
@@ -295,6 +296,7 @@
     "serviceNameHint": "英数字で始まり、続いて英数字・ドット・ハイフン・アンダースコアが使えます。",
     "removeService": "サービスを削除",
     "addVolume": "ボリュームを追加",
+    "resourceNameLockedHint": "Existing volume and network names are locked here so their settings and service references stay intact. Rename them in YAML.",
     "field": {
       "service": "サービス",
       "command": "コマンド",

@@ -276,6 +276,7 @@
     "deleteTitle": "Delete stack",
     "deleteMessage": "Stop the stack \"{{project}}\" and delete its Compose file? Containers and networks are removed; named volumes stay.",
     "savedOnly": "محفوظ، لم يُشغَّل بعد",
+    "externalStackHint": "Discovered from container labels - not saved by this app. Manage it from its original Compose directory.",
     "templateNote": "منافذ القالب تنشر على 127.0.0.1 فقط وتستخدم كلمات مرور وهمية؛ غيّر الأمرين قبل الاستخدام الفعلي.",
     "mode": {
       "form": "نموذج",
@@ -295,6 +296,7 @@
     "serviceNameHint": "تبدأ بحرف أو رقم؛ ثم أحرف وأرقام ونقطة وشرطة وشرطة سفلية.",
     "removeService": "إزالة الخدمة",
     "addVolume": "إضافة حجم",
+    "resourceNameLockedHint": "Existing volume and network names are locked here so their settings and service references stay intact. Rename them in YAML.",
     "field": {
       "service": "الخدمة",
       "command": "الأمر",

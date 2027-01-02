@@ -32,6 +32,8 @@ export function StringListField({
   addLabel,
   removeLabel,
   disabled,
+  lockValues = false,
+  lockHint,
 }: {
   name: string;
   label: string;
@@ -41,6 +43,11 @@ export function StringListField({
   addLabel: string;
   removeLabel: string;
   disabled: boolean;
+  /** Existing values cannot be renamed safely (the form has no way to update every
+   * reference and preserve the entry's unmodelled settings); they can still be removed
+   * and new values added. */
+  lockValues?: boolean;
+  lockHint?: string;
 }) {
   const [draft, setDraft] = useState("");
   return (
@@ -55,7 +62,7 @@ export function StringListField({
             size="sm"
             className="flex-1"
             value={value}
-            disabled={disabled}
+            disabled={disabled || lockValues}
             onChange={(event) =>
               onChange(values.map((item, i) => (i === index ? event.target.value : item)))
             }
@@ -95,6 +102,7 @@ export function StringListField({
           {addLabel}
         </Button>
       </div>
+      {lockHint && <p className="text-[11px] text-theme-text-muted">{lockHint}</p>}
     </div>
   );
 }

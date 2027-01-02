@@ -276,6 +276,7 @@
     "deleteTitle": "Delete stack",
     "deleteMessage": "Stop the stack \"{{project}}\" and delete its Compose file? Containers and networks are removed; named volumes stay.",
     "savedOnly": "저장됨, 아직 시작되지 않음",
+    "externalStackHint": "Discovered from container labels - not saved by this app. Manage it from its original Compose directory.",
     "templateNote": "템플릿 포트는 127.0.0.1만 공개하며 암호는 자리 표시자입니다. 실제 사용 전에 두 가지를 모두 변경하세요.",
     "mode": {
       "form": "폼",
@@ -295,6 +296,7 @@
     "serviceNameHint": "문자 또는 숫자로 시작하고 이후 문자·숫자·점·하이픈·언더스코어를 쓸 수 있습니다.",
     "removeService": "서비스 제거",
     "addVolume": "볼륨 추가",
+    "resourceNameLockedHint": "Existing volume and network names are locked here so their settings and service references stay intact. Rename them in YAML.",
     "field": {
       "service": "서비스",
       "command": "명령",

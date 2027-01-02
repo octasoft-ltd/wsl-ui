@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import type { DockerContainer, DockerDiskUsage, DockerError } from "../types/docker";
 import { dockerService, normalizeDockerError } from "../services/dockerService";
 import { useDockerStore } from "../store/dockerStore";
+import { useDockerEngineDraftStore } from "../store/dockerEngineDraftStore";
 import { useNotificationStore } from "../store/notificationStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { diskRefreshIntervalMs } from "./dockerRefresh";
@@ -258,7 +259,9 @@ export function DockerEnginePanel({
   busy: boolean;
 }) {
   const { t } = useTranslation("docker");
-  const [config, setConfig] = useState("");
+  const draft = useDockerEngineDraftStore((state) => state.drafts[distro]);
+  const config = draft?.text ?? "";
+  const configLoaded = draft?.loaded ?? false;
   const [configLoading, setConfigLoading] = useState(true);
   const [configError, setConfigError] = useState<DockerError | null>(null);
   const [saving, setSaving] = useState(false);
@@ -305,7 +308,15 @@ export function DockerEnginePanel({
   const diskSeq = useRef(0);
   const diskInFlight = useRef(false);
 
-  const loadConfig = useCallback(async () => {
+  const loadConfig = useCallback(async (force = false) => {
+    // A remount (Docker becoming ready during recovery, or returning to the Engine tab)
+    // must not fetch over an unsaved draft. Only the explicit Refresh button forces a
+    // reload from disk.
+    if (!force && useDockerEngineDraftStore.getState().drafts[distro]?.loaded) {
+      setConfigLoading(false);
+      setConfigError(null);
+      return;
+    }
     const at = generation.current;
     const seq = ++configSeq.current;
     const isCurrent = () => generation.current === at && configSeq.current === seq;
@@ -314,7 +325,14 @@ export function DockerEnginePanel({
     try {
       const text = await dockerService.engineConfigGet(distro);
       if (!isCurrent()) return;
-      setConfig(text.trim() ? text : "{}\n");
+      // Only a successful read replaces the draft (and marks it safe to Save). A failed
+      // read leaves Save disabled instead of enabling a write of empty content over the
+      // daemon.json the editor never saw.
+      useDockerEngineDraftStore.getState().setDraft(distro, {
+        text: text.trim() ? text : "{}\n",
+        loaded: true,
+        dirty: false,
+      });
     } catch (raw) {
       if (!isCurrent()) return;
       setConfigError(normalizeDockerError(raw));
@@ -333,7 +351,6 @@ export function DockerEnginePanel({
     configSeq.current += 1;
     diskSeq.current += 1;
     diskInFlight.current = false;
-    setConfig("");
     setConfigError(null);
     setSaved(false);
     setDisk(null);
@@ -343,7 +360,15 @@ export function DockerEnginePanel({
     setPassword("");
     setLoginMessage(null);
     setLoginError(null);
-    void loadConfig();
+    void loadConfig(false);
+    return () => {
+      // A response still in flight must not write into the shared draft store after this
+      // mount has gone away (tab switch, or recovery swapping to the ready panel).
+      generation.current += 1;
+      configSeq.current += 1;
+      diskSeq.current += 1;
+      diskInFlight.current = false;
+    };
   }, [distro, loadConfig]);
 
   /**
@@ -413,11 +438,19 @@ export function DockerEnginePanel({
   }, [distro, engineAvailable, diskIntervalMs, loadDisk, windowVisible]);
 
   const saveConfig = async () => {
+    // Guard as well as disabling the button: an unread daemon.json must never be replaced
+    // with an empty draft, however the save was triggered.
+    if (!configLoaded || saving || busy) return;
     setSaving(true);
     setSaved(false);
     setConfigError(null);
     try {
       await dockerService.engineConfigSave(distro, config);
+      useDockerEngineDraftStore.getState().setDraft(distro, {
+        text: config,
+        loaded: true,
+        dirty: false,
+      });
       setSaved(true);
     } catch (raw) {
       setConfigError(normalizeDockerError(raw));
@@ -501,7 +534,7 @@ export function DockerEnginePanel({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => void loadConfig()}
+            onClick={() => void loadConfig(true)}
             disabled={configLoading}
             icon={<RefreshIcon size="sm" className={configLoading ? "animate-spin" : ""} />}
           >
@@ -524,9 +557,13 @@ export function DockerEnginePanel({
           <>
             <EngineConfigEditor
               value={config}
-              disabled={saving || busy}
+              disabled={saving || busy || !configLoaded}
               onChange={(next) => {
-                setConfig(next);
+                useDockerEngineDraftStore.getState().setDraft(distro, {
+                  text: next,
+                  loaded: true,
+                  dirty: true,
+                });
                 setSaved(false);
               }}
             />
@@ -537,7 +574,7 @@ export function DockerEnginePanel({
             )}
             <div className="flex flex-wrap items-center justify-end gap-2">
               {saved && <span className="mr-auto text-xs text-theme-status-success">{t("engineConfig.saved")}</span>}
-              <Button variant="secondary" size="sm" disabled={saving || busy} onClick={() => void saveConfig()} data-testid="docker-engine-config-save">
+              <Button variant="secondary" size="sm" disabled={!configLoaded || saving || busy} onClick={() => void saveConfig()} data-testid="docker-engine-config-save">
                 {saving ? t("engineConfig.saving") : t("engineConfig.save")}
               </Button>
               <Button
