@@ -11,7 +11,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DistroInfoDialog } from "./DistroInfoDialog";
 import { NoRdpDetectedDialog } from "./NoRdpDetectedDialog";
 import { QuickActionsMenu } from "./QuickActionsMenu";
-import { Button, IconButton } from "./ui/Button";
+import { IconButton } from "./ui/Button";
 import { PlayIcon, StopIcon, TrashIcon, SourceIcon, TerminalWindowIcon, MonitorIcon, ContainerIcon } from "./icons";
 import { DistroCardHeading } from "./DistroCardHeading";
 
@@ -222,13 +222,14 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
           </div>
         </div>
 
-        {/* Lifecycle row: start/stop + quick actions + delete */}
-        <div className="flex items-center gap-1.5 @xs:gap-2">
+        {/* Action row: start/stop + terminal, RDP, quick actions, Docker and delete use
+            one row so a card still fits two rows of the dashboard at 720px high. */}
+        <div className="flex items-center gap-1 @xs:gap-1.5">
           <button
             onClick={handleToggle}
             disabled={isDisabled}
             data-testid={isRunning ? "stop-button" : "start-button"}
-            className={`btn-cyber flex-1 px-2 @xs:px-4 py-2.5 text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`btn-cyber flex-1 px-2 @xs:px-3 py-2.5 text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
               isRunning
                 ? "bg-[rgba(var(--status-warning-rgb),0.1)] text-theme-status-warning border border-[rgba(var(--status-warning-rgb),0.3)] hover:bg-[rgba(var(--status-warning-rgb),0.2)] hover:shadow-lg hover:shadow-[rgba(var(--status-warning-rgb),0.1)]"
                 : "bg-[rgba(var(--status-running-rgb),0.1)] text-theme-status-running border border-[rgba(var(--status-running-rgb),0.3)] hover:bg-[rgba(var(--status-running-rgb),0.2)] hover:shadow-lg hover:shadow-[rgba(var(--status-running-rgb),0.1)]"
@@ -247,7 +248,43 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             )}
           </button>
 
+          <IconButton
+            icon={<TerminalWindowIcon size="sm" className="text-amber-500" />}
+            label={t('card.openTerminal')}
+            variant="secondary"
+            colorScheme="amber"
+            size="sm"
+            className="btn-cyber"
+            onClick={() => openTerminal(distro.name, distro.id)}
+            disabled={isDisabled}
+            data-testid="terminal-button"
+          />
+
+          <IconButton
+            icon={<MonitorIcon size="sm" className="text-blue-500" />}
+            label={t('card.openRdp')}
+            variant="secondary"
+            colorScheme="blue"
+            size="sm"
+            className="btn-cyber"
+            onClick={handleOpenRemoteDesktop}
+            disabled={isDisabled}
+            data-testid="rdp-button"
+          />
+
           <QuickActionsMenu distro={distro} disabled={isDisabled || keepAlivePending} />
+
+          <IconButton
+            icon={<ContainerIcon size="sm" className="text-theme-accent-primary" />}
+            label={tDocker('card.button')}
+            variant="secondary"
+            size="sm"
+            className="btn-cyber"
+            onClick={handleOpenDocker}
+            disabled={isDisabled}
+            loading={dockerChecking}
+            data-testid={`docker-button-${distro.name}`}
+          />
 
           <IconButton
             icon={<TrashIcon size="sm" />}
@@ -258,49 +295,6 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             disabled={isDisabled || keepAlivePending}
             data-testid="delete-button"
           />
-        </div>
-
-        {/* Shortcuts row: terminal, remote desktop and Docker containers */}
-        <div className="mt-2 flex items-stretch gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="btn-cyber flex-1 min-w-0 justify-center"
-            icon={<TerminalWindowIcon size="sm" className="text-amber-500" />}
-            onClick={() => openTerminal(distro.name, distro.id)}
-            disabled={isDisabled}
-            data-testid="terminal-button"
-            title={t('card.openTerminal')}
-          >
-            <span className="truncate">{t('card.terminalShort')}</span>
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            className="btn-cyber flex-1 min-w-0 justify-center"
-            icon={<MonitorIcon size="sm" className="text-blue-500" />}
-            onClick={handleOpenRemoteDesktop}
-            disabled={isDisabled}
-            data-testid="rdp-button"
-            title={t('card.openRdp')}
-          >
-            <span className="truncate">{t('card.rdpShort')}</span>
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            className="btn-cyber flex-1 min-w-0 justify-center"
-            icon={<ContainerIcon size="sm" className="text-theme-accent-primary" />}
-            onClick={handleOpenDocker}
-            disabled={isDisabled}
-            loading={dockerChecking}
-            data-testid={`docker-button-${distro.name}`}
-            title={tDocker('card.button')}
-          >
-            <span className="truncate">{tDocker('card.button')}</span>
-          </Button>
         </div>
       </div>
 
