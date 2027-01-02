@@ -706,9 +706,15 @@ export async function waitForDialog(selector: string = '[role="dialog"]', timeou
   return await $(selector) as unknown as WebdriverIO.Element;
 }
 
+/** A fresh WebView2 process can take over 10 seconds to return its first title on Windows CI. */
+export async function waitForDesktopLaunch(): Promise<void> {
+  await switchToMainWindow(30_000);
+  await waitForAppReady();
+}
+
 /** Switch to the primary application WebView. */
-export async function switchToMainWindow(): Promise<void> {
-  await switchToWindowByTitle("WSL UI");
+export async function switchToMainWindow(timeout?: number): Promise<void> {
+  await switchToWindowByTitle("WSL UI", timeout);
 }
 
 /** Request native main-window focus before opening or dismissing a popup. */
@@ -747,11 +753,11 @@ export async function waitForQuickActionsClosed(distroName: string, timeout = 30
   }, { timeout, timeoutMsg: "Quick actions popup did not close" });
 }
 
-async function switchToWindowByTitle(expectedTitle: string): Promise<void> {
+async function switchToWindowByTitle(expectedTitle: string, timeout = 10_000): Promise<void> {
   // EdgeDriver can expose a blank WebView before it navigates. Re-enumerate
   // handles because the popup may also be created during this wait.
   await browser.waitUntil(() => selectWebView(browser, expectedTitle), {
-    timeout: 10000,
+    timeout,
     interval: 100,
     timeoutMsg: `Unable to find WebView window titled '${expectedTitle}'`,
   });
