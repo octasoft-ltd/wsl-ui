@@ -96,14 +96,16 @@ jobs:
         # Exercise the ARM64 native TLS/compiler toolchain before release publishing.
         run: cargo build --locked --target aarch64-pc-windows-msvc
 
-  # E2E tests - only runs on manual trigger with run_e2e=true
+  # One short Windows run for PRs. Keep the full four-shard suite on demand.
   e2e-tests:
     runs-on: windows-latest
-    if: github.event_name == 'workflow_dispatch' && inputs.run_e2e
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_e2e)
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '["smoke"]' || '[1, 2, 3, 4]') }}
 
     steps:
       - name: Checkout repository
@@ -167,7 +169,17 @@ jobs:
           icacls "$env:GITHUB_WORKSPACE" /grant "*${runnerSid}:(OI)(CI)M"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Run desktop smoke tests
+        if: matrix.shard == 'smoke'
+        timeout-minutes: 10
+        shell: pwsh
+        run: gsudo --integrity Medium npm.cmd run test:e2e:smoke
+        env:
+          CI: true
+          WSL_MOCK: "1"
+
       - name: Check desktop test startup
+        if: matrix.shard != 'smoke'
         timeout-minutes: 5
         shell: pwsh
         run: gsudo --integrity Medium npm.cmd run test:e2e -- --spec src/test/e2e/specs/distro-name-spaces.spec.ts
@@ -177,6 +189,7 @@ jobs:
           VERBOSE: "1"
 
       - name: Run E2E tests
+        if: matrix.shard != 'smoke'
         # wdio.conf.ts owns driver startup, runtime matching, and cleanup.
         # WebView2 150+ ignores WebDriver's debugging arguments in elevated processes.
         # Run at medium integrity, as Tauri's upstream CI does: tauri-apps/wry#1782.

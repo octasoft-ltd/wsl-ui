@@ -260,11 +260,23 @@ npm run test:coverage
 
 ### E2E Tests
 
-```bash
-# Build the app first
-npm run tauri build -- --debug
+Quit WSL UI before running desktop tests on Windows. The runner starts a fresh
+copy of the app with mock WSL and an isolated profile.
 
-# Run E2E tests in mock mode
+```powershell
+npm run tauri:build:debug
+npm run test:e2e:smoke
+```
+
+Pull requests run the same smoke tests. They check dashboard layout and help,
+Keep running, popup scaling and language changes, close and restart behavior,
+and recovery from failed writes and damaged preferences. To add a smoke test,
+include `@smoke` in its Mocha title and its spec in `suites.smoke` in
+`wdio.conf.ts`.
+
+For the complete desktop suite, select **Run E2E tests** in the CI workflow or run
+
+```powershell
 npm run test:e2e:dev
 ```
 

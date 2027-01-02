@@ -25,7 +25,7 @@ import { setupHooks, isElementDisplayed } from "../base";
 describe("Distribution Actions", () => {
   setupHooks.standard();
 
-  it("remembers Keep running without starting a stopped distribution", async () => {
+  it("@smoke remembers Keep running without starting a stopped distribution", async () => {
     const toggle = (name: string) =>
       $(selectors.distroCardByName(name)).$('[data-testid="keep-alive-toggle"]');
     const original = await toggle("Debian").getAttribute("aria-checked");
@@ -47,6 +47,11 @@ describe("Distribution Actions", () => {
       await expect(toggle("Debian")).toHaveAttribute("aria-checked", "true");
       await expect(toggle("Ubuntu")).toHaveAttribute("aria-checked", other);
       await waitForDistroState("Debian", "OFFLINE");
+      await $(selectors.distroCardByName("Debian")).$(selectors.startButton).click();
+      await waitForDistroState("Debian", "ONLINE");
+      await $(selectors.distroCardByName("Debian")).$(selectors.stopButton).click();
+      await waitForDistroState("Debian", "OFFLINE");
+      await expect(toggle("Debian")).toHaveAttribute("aria-checked", "true");
       await $(selectors.distroCardByName("Debian")).$(selectors.startButton).click();
       await waitForDistroState("Debian", "ONLINE");
       await setEnabled(false);

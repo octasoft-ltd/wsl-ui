@@ -53,17 +53,28 @@ describe("Settings Page", () => {
   }
 
   describe("Navigation", () => {
-    it("updates an existing Quick Actions popup in Ukrainian and keeps the locale across a reload", async () => {
+    it("@smoke updates an existing Quick Actions popup in Ukrainian and keeps the locale across a reload", async () => {
       const language = 'input[name="language"]';
       await actions.openQuickActionsMenu("Ubuntu");
       await actions.closeQuickActionsMenu();
       await actions.goToSettings();
+      await switchToTab("app");
       const original = await $(language + ":checked").getValue();
       try {
         await $(language + '[value="uk"]').click();
         await expect($("h1")).toHaveText("Налаштування");
         await waitForSettingsSaved();
+        await switchToTab("sources");
+        await expect($("h2=Джерела дистрибутивів WSL")).toBeDisplayed();
         await actions.goBackFromSettings();
+        await $(selectors.newDistroButton).click();
+        try {
+          await expect($(selectors.newDistroTabQuickInstall)).toHaveText(expect.stringContaining("Швидке встановлення"));
+          await expect($(selectors.newDistroTabDownload)).toHaveText(expect.stringContaining("Завантаження"));
+        } finally {
+          await $(selectors.newDistroCancelButton).click();
+          await expect($(selectors.newDistroDialog)).not.toExist();
+        }
         await actions.openQuickActionsMenu("Ubuntu");
         try {
           await expect($(selectors.quickAction("info"))).toHaveText("Відомості про дистрибутив");
@@ -74,16 +85,18 @@ describe("Settings Page", () => {
         await waitForAppReady();
         await expect($(selectors.settingsButton)).toHaveAttribute("title", "Налаштування");
         await actions.goToSettings();
+        await switchToTab("app");
         await expect($(language + '[value="uk"]')).toBeSelected();
       } finally {
         if (await $(selectors.settingsButton).isDisplayed()) await actions.goToSettings();
+        await switchToTab("app");
         await $(language + '[value="' + original + '"]').click();
         await waitForSettingsSaved();
         await actions.goBackFromSettings();
       }
     });
 
-    it("mirrors the Keep running switch inside its track in Arabic", async () => {
+    it("@smoke mirrors the Keep running switch inside its track in Arabic", async () => {
       const language = 'input[name="language"]';
       const selector = selectors.distroCardByName("Debian") + ' [data-testid="keep-alive-toggle"]';
       const initialChoice = await $(selector).getAttribute("aria-checked");
@@ -95,12 +108,16 @@ describe("Settings Page", () => {
         await expect(toggle).toHaveAttribute("aria-busy", "false");
       };
       await actions.goToSettings();
+      await switchToTab("app");
       const originalLanguage = await $(language + ":checked").getValue();
       try {
         await $(language + '[value="ar"]').click();
         await waitForSettingsSaved();
         await actions.goBackFromSettings();
         await expect($("html")).toHaveAttribute("dir", "rtl");
+        await $(selectors.distroCardByName("Debian")).$('[data-testid="keep-alive-help"]').click();
+        await expect($('[role="tooltip"]:not([hidden])')).toHaveText(expect.stringContaining("جلسة WSL"));
+        await browser.keys("Escape");
         for (const enabled of [false, true]) {
           await setChoice(enabled);
           const gap = await browser.execute(async (selector) => {

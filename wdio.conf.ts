@@ -227,6 +227,17 @@ export const config: WebdriverIO.Config = {
   // Specify Test Files
   // ==================
   specs: ["./src/test/e2e/specs/**/*.spec.ts"],
+  // Limit smoke runs to the workers containing @smoke cases. Each worker
+  // starts a native app, even when Mocha filters out all of its tests.
+  suites: {
+    smoke: [
+      "./src/test/e2e/specs/desktop-lifecycle.spec.ts",
+      "./src/test/e2e/specs/distro-list.spec.ts",
+      "./src/test/e2e/specs/distro-actions.spec.ts",
+      "./src/test/e2e/specs/quick-actions.spec.ts",
+      "./src/test/e2e/specs/settings.spec.ts",
+    ],
+  },
   // Exclude screenshot and demo specs from normal test runs (run explicitly via npm scripts)
   // Use INCLUDE_ALL_SPECS=1 to override exclusions (used by demo/screenshot scripts)
   exclude: process.env.INCLUDE_ALL_SPECS === "1" ? [] : [
@@ -325,7 +336,10 @@ export const config: WebdriverIO.Config = {
       profile = createDesktopProfile(path.join(__dirname, ".cache"), process.env.WSL_UI_E2E_PROFILE);
       // WDIO forks its workers after onPrepare. Keep their profile and binary
       // identical to the driver's without changing the launcher's environment.
-      Object.assign(options.runnerEnv ??= {}, profile.env, { WSL_UI_E2E_BINARY: application });
+      Object.assign(options.runnerEnv ??= {}, profile.env, {
+        WSL_UI_E2E_BINARY: application,
+        WSL_UI_E2E_PROFILE_ROOT: profile.env.USERPROFILE,
+      });
     } catch (error) {
       throw new SevereServiceError(error instanceof Error ? error.message : String(error));
     }
