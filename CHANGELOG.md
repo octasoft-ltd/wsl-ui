@@ -5,6 +5,33 @@ All notable changes to WSL UI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.21.0...v0.22.0) (2027-01-02)
+
+### Features
+
+- Use **Keep running** beside a distribution’s name to keep it active after the last terminal closes. The switch remembers your choice through renames and leaves stopped distributions alone. Open the **?** for help. Hover over, focus or tap a shortened distribution name to see it in full. Two rows of cards fit at the default window size (#201, #231).
+- Choose **Українська** in Settings to use WSL UI in Ukrainian. Installation and setup prompts also have updated translations in other languages (#221).
+- Find CIQ’s Rocky Linux Plus under **New → Quick Install → Red Hat**. When WSL offers them, `RLCPlus-9` and `RLCPlus-10` now appear with their own circular green logo (#211, #212).
+
+### Fixes
+
+- Check the current user’s WSL 2 VM when deciding whether `.wslconfig` changes need a restart. A newer `wsl.exe` client no longer hides the warning (#143).
+- Close the app and release held WSL sessions when **Quit** is selected, even after opening Quick Actions. Stop and shutdown cancel background checks that could restart a distribution.
+- Check the distribution’s registration before applying a switch or deleting it. A replacement with the same name now requires a new confirmation.
+- Preserve the last saved settings if a write fails. If the file cannot be read, the app opens with defaults and waits for you to repair or restore it before saving, renaming or deleting distributions.
+- Show the selected language when reopening Quick Actions and keep the **Keep running** switch inside its track in right-to-left languages.
+- Keep Quick Actions icons and the last line of Check Disk Usage output visible with larger Windows text (#232).
+- Keep the window accessible if the tray icon cannot be created. Move terminal launches off the UI thread and avoid holding a lock during native menu updates (#236).
+
+### Performance
+
+- Pause recurring checks while the app is in the tray or WSL is unavailable. Avoid continuous animation of running and timeout indicators. See the [Windows desktop measurements](https://github.com/octasoft-ltd/wsl-ui/blob/v0.22.0/docs/DESKTOP-PERFORMANCE.md) for the test setup and results (#210).
+
+### Maintenance
+
+- Update application, test and build dependencies, including Rustls, WebPKI, URL, Undici, domutils and Vite. Run desktop tests in a separate profile to protect local preferences (#216, #217, #225, #227, #229, #235).
+- Add instructions to [back up and restore WSL UI settings](https://github.com/octasoft-ltd/wsl-ui/blob/v0.22.0/docs/USER-GUIDE.md#back-up-wsl-ui-settings), including the Microsoft Store installation path (#223).
+
 ## [0.21.0](https://github.com/octasoft-ltd/wsl-ui/compare/v0.20.0...v0.21.0) (2026-10-13)
 
 
