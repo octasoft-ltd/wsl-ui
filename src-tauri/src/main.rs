@@ -384,6 +384,7 @@ fn main() -> std::process::ExitCode {
             // Docker commands
             docker::docker_container_action,
             docker::docker_container_logs,
+            docker::docker_container_details,
             docker::docker_container_create,
             docker::docker_container_create_start,
             docker::docker_container_preview,
@@ -410,6 +411,7 @@ fn main() -> std::process::ExitCode {
             docker::docker_system_df,
             docker::docker_prune_system,
             docker::docker_prune_system_start,
+            docker::docker_prune_target_start,
             docker::docker_compose_read,
             docker::docker_compose_save,
             docker::docker_compose_delete,

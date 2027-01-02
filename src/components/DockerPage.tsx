@@ -1636,6 +1636,43 @@ export function DockerPage() {
 
   const distroRunning = distro !== null && runningDistros.includes(distro);
 
+  // Subscribe only to the values the active sort actually reads. Returning a
+  // compact string keeps the selector equality cheap while still re-sorting when
+  // a CPU/memory/network/PIDs sample changes; string sorts stay subscription-free.
+  const sortSignature = useDockerStatsStore((state) => {
+    if (
+      containerSort.key !== "cpu" &&
+      containerSort.key !== "memory" &&
+      containerSort.key !== "network" &&
+      containerSort.key !== "pids"
+    ) {
+      return "";
+    }
+    return containers
+      .map((container) => {
+        const sample =
+          (Object.prototype.hasOwnProperty.call(state.samples, container.id)
+            ? state.samples[container.id]
+            : undefined) ??
+          (Object.prototype.hasOwnProperty.call(state.samples, container.name)
+            ? state.samples[container.name]
+            : undefined);
+        switch (containerSort.key) {
+          case "cpu":
+            return sample?.cpuPercent ?? 0;
+          case "memory":
+            return sample?.memoryUsed ?? 0;
+          case "network":
+            return (sample?.networkRx ?? 0) + (sample?.networkTx ?? 0);
+          case "pids":
+            return sample?.pids ?? 0;
+          default:
+            return 0;
+        }
+      })
+      .join("|");
+  });
+
   const visibleContainers = useMemo(() => {
     const query = containerSearch.trim().toLowerCase();
     const active = (container: DockerContainer) =>
@@ -1696,7 +1733,14 @@ export function DockerPage() {
       }
       return comparison * direction;
     });
-  }, [containers, containerSearch, containerFilter, containerSort, i18n.language]);
+  }, [
+    containers,
+    containerSearch,
+    containerFilter,
+    containerSort,
+    sortSignature,
+    i18n.language,
+  ]);
 
   // Keep multi-select bounded to containers that still exist after a refresh.
   useEffect(() => {
@@ -3392,15 +3436,20 @@ function ImageRow({
   const imageBare = image.id.replace(/^sha256:/, "");
   const users = containers.filter((container) => {
     const imageId = (container.imageId ?? "").replace(/^sha256:/, "");
+    if (imageId !== "") {
+      // The ID is authoritative. After a tag is moved to a newer image an old
+      // container still has the old ID even though its image name matches.
+      return (
+        imageId === imageBare ||
+        imageId.startsWith(imageBare) ||
+        imageBare.startsWith(imageId)
+      );
+    }
     const imageName = (container.image ?? "").replace(/^sha256:/, "");
     return (
-      (imageId !== "" &&
-        (imageId === imageBare ||
-          imageId.startsWith(imageBare) ||
-          imageBare.startsWith(imageId))) ||
+      image.repoTags.includes(container.image) ||
       (imageName !== "" &&
-        (imageName === imageBare || imageBare.startsWith(imageName))) ||
-      image.repoTags.includes(container.image)
+        (imageName === imageBare || imageBare.startsWith(imageName)))
     );
   });
   return (
