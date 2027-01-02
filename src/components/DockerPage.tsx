@@ -38,6 +38,12 @@ import { dockerRefreshIntervalMs } from "./dockerRefresh";
 import { wslService } from "../services/wslService";
 import { setupCommandsFor } from "./dockerSetup";
 import { DockerComposePanel } from "./DockerComposePanel";
+import { DockerContainerDetailDialog } from "./DockerContainerDetailDialog";
+import {
+  DockerContainerTable,
+  type ContainerSortKey,
+  type ContainerSortState,
+} from "./DockerContainerTable";
 import { DockerEnginePanel } from "./DockerEnginePanel";
 import { DockerLogsDialog } from "./DockerLogsDialog";
 import {
@@ -57,6 +63,8 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { NotificationBanner } from "./NotificationBanner";
 import {
   CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   ContainerIcon,
   CopyIcon,
@@ -65,8 +73,10 @@ import {
   ExternalLinkIcon,
   FolderIcon,
   GridIcon,
+  InfoIcon,
   LogsIcon,
   NetworkIcon,
+  PauseIcon,
   PlayIcon,
   PlusIcon,
   RefreshIcon,
@@ -1576,6 +1586,7 @@ export function DockerPage() {
   const savedComposeProjects = useDockerStore((s) => s.composeProjects);
   const composeSave = useDockerStore((s) => s.composeSave);
   const composeDelete = useDockerStore((s) => s.composeDelete);
+  const containerBatchAction = useDockerStore((s) => s.containerBatchAction);
   const removeImage = useDockerStore((s) => s.removeImage);
   const removeVolume = useDockerStore((s) => s.removeVolume);
   const removeNetwork = useDockerStore((s) => s.removeNetwork);
@@ -1606,6 +1617,16 @@ export function DockerPage() {
     null,
   );
   const [logsTail, setLogsTail] = useState(200);
+  const [containerView, setContainerView] = useState<"cards" | "list">("cards");
+  const [containerSearch, setContainerSearch] = useState("");
+  const [containerFilter, setContainerFilter] = useState<"all" | "running" | "stopped">("all");
+  const [containerSort, setContainerSort] = useState<ContainerSortState>({
+    key: "name",
+    direction: "asc",
+  });
+  const [containerGroupByCompose, setContainerGroupByCompose] = useState(false);
+  const [selectedContainerIds, setSelectedContainerIds] = useState<Set<string>>(new Set());
+  const [detailTarget, setDetailTarget] = useState<DockerContainer | null>(null);
   const [eventsConnected, setEventsConnected] = useState(false);
   const [eventsRetry, setEventsRetry] = useState(0);
   // Follows Settings locale and window visibility; see useWindowVisible.
@@ -1614,6 +1635,87 @@ export function DockerPage() {
   const lastSilentRefreshAt = useRef(0);
 
   const distroRunning = distro !== null && runningDistros.includes(distro);
+
+  const visibleContainers = useMemo(() => {
+    const query = containerSearch.trim().toLowerCase();
+    const active = (container: DockerContainer) =>
+      container.running ||
+      container.state === "paused" ||
+      container.state === "restarting";
+    const filtered = containers.filter((container) => {
+      if (containerFilter === "running" && !active(container)) return false;
+      if (containerFilter === "stopped" && active(container)) return false;
+      if (!query) return true;
+      return [
+        container.name,
+        container.image,
+        container.id,
+        container.composeProject,
+        container.composeService,
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query));
+    });
+    const samples = useDockerStatsStore.getState().samples;
+    const statsOf = (container: DockerContainer) =>
+      Object.prototype.hasOwnProperty.call(samples, container.id)
+        ? samples[container.id]
+        : Object.prototype.hasOwnProperty.call(samples, container.name)
+          ? samples[container.name]
+          : undefined;
+    const direction = containerSort.direction === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      let comparison = 0;
+      switch (containerSort.key) {
+        case "name":
+          comparison = a.name.localeCompare(b.name, i18n.language);
+          break;
+        case "image":
+          comparison = a.image.localeCompare(b.image, i18n.language);
+          break;
+        case "state":
+          comparison = a.state.localeCompare(b.state, i18n.language);
+          break;
+        case "cpu":
+          comparison = (statsOf(a)?.cpuPercent ?? 0) - (statsOf(b)?.cpuPercent ?? 0);
+          break;
+        case "memory":
+          comparison = (statsOf(a)?.memoryUsed ?? 0) - (statsOf(b)?.memoryUsed ?? 0);
+          break;
+        case "network": {
+          const aStats = statsOf(a);
+          const bStats = statsOf(b);
+          const aNet = (aStats?.networkRx ?? 0) + (aStats?.networkTx ?? 0);
+          const bNet = (bStats?.networkRx ?? 0) + (bStats?.networkTx ?? 0);
+          comparison = aNet - bNet;
+          break;
+        }
+        case "pids":
+          comparison = (statsOf(a)?.pids ?? 0) - (statsOf(b)?.pids ?? 0);
+          break;
+      }
+      return comparison * direction;
+    });
+  }, [containers, containerSearch, containerFilter, containerSort, i18n.language]);
+
+  // Keep multi-select bounded to containers that still exist after a refresh.
+  useEffect(() => {
+    setSelectedContainerIds((previous) => {
+      if (previous.size === 0) return previous;
+      const live = new Set(containers.map((container) => container.id));
+      const next = new Set([...previous].filter((id) => live.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [containers]);
+
+  // Search, batch selection and an open details dialog belong to the current
+  // distribution/tab; never carry them over to another context.
+  useEffect(() => {
+    setSelectedContainerIds(new Set());
+    setContainerSearch("");
+    setContainerFilter("all");
+    setDetailTarget(null);
+  }, [distro, tab]);
 
   // Closing the Docker page must not leave a task dialog/controller alive in
   // the webview; the backend also stops every stream on window close.
@@ -1978,6 +2080,54 @@ export function DockerPage() {
     [askConfirm, doContainerAction, t],
   );
 
+  const actionLabel = useCallback(
+    (action: ContainerActionName): string => {
+      if (action === "remove") return t("action.delete");
+      if (action === "pause") return t("containerList.pause");
+      return t(`action.${action}`);
+    },
+    [t],
+  );
+
+  const confirmBatchAction = useCallback(
+    (action: ContainerActionName) => {
+      const targetDistro = useDockerStore.getState().distro;
+      if (!targetDistro || selectedContainerIds.size === 0) return;
+      const ids = [...selectedContainerIds];
+      const label = actionLabel(action);
+      askConfirm(targetDistro, {
+        title: t("containerList.batchConfirmTitle", { action: label, count: ids.length }),
+        message: t("containerList.batchConfirmMessage", { action: label, count: ids.length }),
+        confirmLabel: t("containerList.batchConfirm"),
+        danger: action === "remove" || action === "stop",
+        onConfirm: (dialogDistro) => {
+          setConfirm(null);
+          void (async () => {
+            const result = await containerBatchAction(dialogDistro, ids, action);
+            if (!result) return;
+            const { succeeded, failed } = result;
+            useNotificationStore.getState().addNotification({
+              type: failed === 0 ? "success" : "warning",
+              title:
+                failed === 0
+                  ? t("containerList.batchSuccess", { succeeded })
+                  : t("containerList.batchDone", { succeeded, failed }),
+              message: t("containerList.batchMessage", { action: label }),
+            });
+            if (failed === 0) {
+              setSelectedContainerIds((current) => {
+                const next = new Set(current);
+                for (const id of ids) next.delete(id);
+                return next;
+              });
+            }
+          })();
+        },
+      });
+    },
+    [actionLabel, askConfirm, containerBatchAction, selectedContainerIds, t],
+  );
+
   const runComposeAction = useCallback(
     async (
       targetDistro: string,
@@ -2239,25 +2389,168 @@ export function DockerPage() {
 
   const renderContainers = () => {
     if (!distro) return null;
-    if (containers.length === 0) {
-      return (
-        <div className="module-card p-8 text-center text-sm text-theme-text-muted">
-          {loading ? <LoadingSpinner size="md" label={t("loading")} /> : t("containers.empty")}
+    const batchActions: ContainerActionName[] = [
+      "start",
+      "stop",
+      "restart",
+      "pause",
+      "unpause",
+      "remove",
+    ];
+    const toolbar = (
+      <div className="flex flex-wrap items-center gap-2" data-testid="docker-container-toolbar">
+        <div className="inline-flex overflow-hidden rounded-md border border-theme-border-primary" role="group">
+          <button
+            type="button"
+            onClick={() => {
+              setContainerView("cards");
+              setSelectedContainerIds(new Set());
+            }}
+            className={`px-3 py-1.5 text-xs transition-colors ${
+              containerView === "cards"
+                ? "bg-theme-bg-tertiary text-theme-text-primary"
+                : "bg-theme-bg-secondary text-theme-text-muted hover:text-theme-text-primary"
+            }`}
+            data-testid="docker-container-view-cards"
+          >
+            {t("containerList.viewCards")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setContainerView("list")}
+            className={`px-3 py-1.5 text-xs transition-colors ${
+              containerView === "list"
+                ? "bg-theme-bg-tertiary text-theme-text-primary"
+                : "bg-theme-bg-secondary text-theme-text-muted hover:text-theme-text-primary"
+            }`}
+            data-testid="docker-container-view-list"
+          >
+            {t("containerList.viewList")}
+          </button>
         </div>
-      );
-    }
+        <div className="min-w-[220px] flex-1">
+          <Input
+            size="sm"
+            value={containerSearch}
+            onChange={(event) => setContainerSearch(event.target.value)}
+            placeholder={t("containerList.searchPlaceholder")}
+            data-testid="docker-container-search"
+          />
+        </div>
+        <Select
+          size="sm"
+          className="w-36"
+          value={containerFilter}
+          onChange={(event) =>
+            setContainerFilter(event.target.value as "all" | "running" | "stopped")
+          }
+          options={[
+            { value: "all", label: t("containerList.filterAll") },
+            { value: "running", label: t("containerList.filterRunning") },
+            { value: "stopped", label: t("containerList.filterStopped") },
+          ]}
+          data-testid="docker-container-filter"
+        />
+        {containerView === "list" && (
+          <Checkbox
+            label={t("containerList.groupByCompose")}
+            checked={containerGroupByCompose}
+            onChange={(event) => setContainerGroupByCompose(event.target.checked)}
+            data-testid="docker-container-group"
+          />
+        )}
+        <span className="ml-auto text-[11px] font-mono text-theme-text-muted">
+          {t("containerList.count", {
+            visible: visibleContainers.length,
+            total: containers.length,
+          })}
+        </span>
+      </div>
+    );
+    const batchBar =
+      containerView === "list" && selectedContainerIds.size > 0 ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-md border border-theme-accent-primary/30 bg-theme-bg-secondary/60 px-3 py-2"
+          data-testid="docker-container-batch-bar"
+        >
+          <span className="text-xs font-medium text-theme-text-primary">
+            {t("containerList.selectedCount", { count: selectedContainerIds.size })}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => setSelectedContainerIds(new Set())}
+            data-testid="docker-container-clear-selection"
+          >
+            {t("containerList.clearSelection")}
+          </Button>
+          {batchActions.map((action) => (
+            <Button
+              key={action}
+              variant={action === "remove" ? "danger" : "secondary"}
+              size="sm"
+              disabled={busy}
+              onClick={() => confirmBatchAction(action)}
+              data-testid={`docker-batch-${action}`}
+            >
+              {actionLabel(action)}
+            </Button>
+          ))}
+        </div>
+      ) : null;
+
     return (
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {containers.map((container) => (
-          <ContainerCard
-            key={container.id}
-            container={container}
+      <div className="space-y-3">
+        {toolbar}
+        {batchBar}
+        {containers.length === 0 ? (
+          <div className="module-card p-8 text-center text-sm text-theme-text-muted">
+            {loading ? <LoadingSpinner size="md" label={t("loading")} /> : t("containers.empty")}
+          </div>
+        ) : visibleContainers.length === 0 ? (
+          <div
+            className="module-card p-8 text-center text-sm text-theme-text-muted"
+            data-testid="docker-container-no-match"
+          >
+            {t("containerList.noMatch")}
+          </div>
+        ) : containerView === "list" ? (
+          <DockerContainerTable
+            containers={visibleContainers}
+            selectedIds={selectedContainerIds}
+            onToggleSelect={(id) =>
+              setSelectedContainerIds((current) => {
+                const next = new Set(current);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              })
+            }
+            onToggleAll={(ids) =>
+              setSelectedContainerIds((current) => {
+                const next = new Set(current);
+                const all = ids.length > 0 && ids.every((id) => next.has(id));
+                for (const id of ids) {
+                  if (all) next.delete(id);
+                  else next.add(id);
+                }
+                return next;
+              })
+            }
+            sort={containerSort}
+            onSort={(key: ContainerSortKey) =>
+              setContainerSort((current) => ({
+                key,
+                direction: current.key === key && current.direction === "asc" ? "desc" : "asc",
+              }))
+            }
+            groupByCompose={containerGroupByCompose}
             busy={busy}
-            onAction={(action) => confirmContainerAction(distro, container, action)}
-            onLogs={() => openLogs(container)}
-            onUpdate={() => setUpdateTarget(container)}
-            onRename={() => setRenameTarget(container)}
-            onConsole={() => {
+            onDetails={(container) => setDetailTarget(container)}
+            onAction={(container, action) => confirmContainerAction(distro, container, action)}
+            onLogs={openLogs}
+            onConsole={(container) => {
               void dockerService.openConsole(distro, container.id).catch((raw) => {
                 useNotificationStore.getState().addNotification({
                   type: "error",
@@ -2266,10 +2559,36 @@ export function DockerPage() {
                 });
               });
             }}
-            t={t}
-            locale={i18n.language}
+            onUpdate={(container) => setUpdateTarget(container)}
+            onRename={(container) => setRenameTarget(container)}
           />
-        ))}
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {visibleContainers.map((container) => (
+              <ContainerCard
+                key={container.id}
+                container={container}
+                busy={busy}
+                onAction={(action) => confirmContainerAction(distro, container, action)}
+                onLogs={() => openLogs(container)}
+                onUpdate={() => setUpdateTarget(container)}
+                onRename={() => setRenameTarget(container)}
+                onConsole={() => {
+                  void dockerService.openConsole(distro, container.id).catch((raw) => {
+                    useNotificationStore.getState().addNotification({
+                      type: "error",
+                      title: t("console.failed"),
+                      message: normalizeDockerError(raw).message,
+                    });
+                  });
+                }}
+                onDetails={() => setDetailTarget(container)}
+                t={t}
+                locale={i18n.language}
+              />
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -2292,6 +2611,7 @@ export function DockerPage() {
               <th className="px-4 py-3 font-normal">{t("column.id")}</th>
               <th className="px-4 py-3 font-normal">{t("column.size")}</th>
               <th className="px-4 py-3 font-normal">{t("column.created")}</th>
+              <th className="px-4 py-3 font-normal">{t("relations.usage")}</th>
               <th className="px-4 py-3 font-normal text-right">{t("column.actions")}</th>
             </tr>
           </thead>
@@ -2300,6 +2620,7 @@ export function DockerPage() {
               <ImageRow
                 key={`${image.id}-${image.repoTags[0] ?? "none"}`}
                 image={image}
+                containers={containers}
                 busy={busy}
                 t={t}
                 locale={i18n.language}
@@ -2347,6 +2668,7 @@ export function DockerPage() {
           <VolumeRow
             key={volume.name}
             volume={volume}
+            containers={containers}
             busy={busy}
             t={t}
             locale={i18n.language}
@@ -2763,6 +3085,14 @@ export function DockerPage() {
 
       {pullOpen && distro && <PullDialog distro={distro} onClose={() => setPullOpen(false)} />}
 
+      {detailTarget && distro && (
+        <DockerContainerDetailDialog
+          distro={distro}
+          container={detailTarget}
+          onClose={() => setDetailTarget(null)}
+        />
+      )}
+
       <DockerTaskLog />
 
       <ConfirmDialog
@@ -2800,6 +3130,7 @@ function ContainerCard({
   onUpdate,
   onRename,
   onConsole,
+  onDetails,
   t,
 }: RowCommon & {
   container: DockerContainer;
@@ -2808,6 +3139,7 @@ function ContainerCard({
   onUpdate: () => void;
   onRename: () => void;
   onConsole: () => void;
+  onDetails: () => void;
 }) {
   // Subscribe to this container's sample only, with an own-property lookup so
   // a container named like an Object.prototype member cannot read garbage.
@@ -2850,17 +3182,28 @@ function ContainerCard({
             {container.name || shortId(container.id)}
           </h3>
         </div>
-        <span
-          className={`${
-            kind === "running"
-              ? "badge-online"
-              : kind === "paused" || kind === "restarting"
-                ? "badge-accent"
-                : "badge-offline"
-          } shrink-0`}
-        >
-          {healthText ? `${stateLabel} · ${healthText}` : stateLabel}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <IconButton
+            icon={<InfoIcon size="sm" />}
+            label={t("containerList.details")}
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={onDetails}
+            data-testid={`container-details-${container.name}`}
+          />
+          <span
+            className={`${
+              kind === "running"
+                ? "badge-online"
+                : kind === "paused" || kind === "restarting"
+                  ? "badge-accent"
+                  : "badge-offline"
+            } shrink-0`}
+          >
+            {healthText ? `${stateLabel} · ${healthText}` : stateLabel}
+          </span>
+        </div>
       </div>
 
       <div className="min-w-0 space-y-1">
@@ -2909,7 +3252,21 @@ function ContainerCard({
         </div>
       )}
 
-      <div className="mt-auto flex items-center gap-1.5 border-t border-theme-border-primary pt-3">
+      {container.running && stats && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-theme-text-muted">
+          <span>
+            {t("containerList.networkIo")}: ↓ {formatBytes(stats.networkRx ?? 0)} ↑{" "}
+            {formatBytes(stats.networkTx ?? 0)}
+          </span>
+          <span>
+            {t("containerList.blockIo")}: R {formatBytes(stats.blockRead ?? 0)} W{" "}
+            {formatBytes(stats.blockWrite ?? 0)}
+          </span>
+          <span>{t("containerList.pids")}: {stats.pids ?? 0}</span>
+        </div>
+      )}
+
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-theme-border-primary pt-3">
         {kind === "running" || kind === "restarting" ? (
           <Button
             variant="secondary"
@@ -2943,6 +3300,17 @@ function ContainerCard({
           >
             {t("action.start")}
           </Button>
+        )}
+        {kind === "running" && (
+          <IconButton
+            icon={<PauseIcon size="sm" />}
+            label={t("containerList.pause")}
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => onAction("pause")}
+            data-testid={`container-pause-${container.name}`}
+          />
         )}
         {kind !== "paused" && (
           <IconButton
@@ -3010,55 +3378,126 @@ function ContainerCard({
 
 function ImageRow({
   image,
+  containers,
   busy,
   t,
   locale,
   onDelete,
-}: RowCommon & { image: DockerImage; onDelete: () => void }) {
+}: RowCommon & {
+  image: DockerImage;
+  containers: DockerContainer[];
+  onDelete: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const imageBare = image.id.replace(/^sha256:/, "");
+  const users = containers.filter((container) => {
+    const imageId = (container.imageId ?? "").replace(/^sha256:/, "");
+    const imageName = (container.image ?? "").replace(/^sha256:/, "");
+    return (
+      (imageId !== "" &&
+        (imageId === imageBare ||
+          imageId.startsWith(imageBare) ||
+          imageBare.startsWith(imageId))) ||
+      (imageName !== "" &&
+        (imageName === imageBare || imageBare.startsWith(imageName))) ||
+      image.repoTags.includes(container.image)
+    );
+  });
   return (
-    <tr className="border-b border-theme-border-primary/60 last:border-b-0 hover:bg-theme-bg-hover/40">
-      <td className="px-4 py-3">
-        {image.repoTags.length > 0 ? (
-          <span className="flex flex-wrap gap-x-2 gap-y-1">
-            {image.repoTags.map((tag) => (
-              <span key={tag} className="font-mono text-theme-text-primary">
-                {tag}
+    <>
+      <tr className="border-b border-theme-border-primary/60 last:border-b-0 hover:bg-theme-bg-hover/40">
+        <td className="px-4 py-3">
+          <div className="flex items-start gap-1.5">
+            {users.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setExpanded((value) => !value)}
+                aria-expanded={expanded}
+                aria-label={expanded ? t("relations.collapse") : t("relations.expand")}
+                className="mt-0.5 rounded p-0.5 text-theme-text-muted hover:bg-theme-bg-tertiary hover:text-theme-text-primary"
+                data-testid={`image-expand-${shortId(image.id)}`}
+              >
+                {expanded ? <ChevronDownIcon size="sm" /> : <ChevronRightIcon size="sm" />}
+              </button>
+            )}
+            {image.repoTags.length > 0 ? (
+              <span className="flex flex-wrap gap-x-2 gap-y-1">
+                {image.repoTags.map((tag) => (
+                  <span key={tag} className="font-mono text-theme-text-primary">
+                    {tag}
+                  </span>
+                ))}
               </span>
-            ))}
-          </span>
-        ) : (
-          <span className="badge-offline">{t("images.dangling")}</span>
-        )}
-      </td>
-      <td className="px-4 py-3 font-mono text-theme-text-muted">{shortId(image.id)}</td>
-      <td className="px-4 py-3 font-mono text-theme-text-secondary">{formatBytes(image.size)}</td>
-      <td className="px-4 py-3 text-theme-text-muted">{formatDate(image.created, locale)}</td>
-      <td className="px-4 py-3 text-right">
-        <IconButton
-          icon={<TrashIcon size="sm" />}
-          label={t("action.delete")}
-          variant="ghost"
-          colorScheme="red"
-          size="sm"
-          disabled={busy}
-          onClick={onDelete}
-          data-testid={`image-delete-${shortId(image.id)}`}
-        />
-      </td>
-    </tr>
+            ) : (
+              <span className="badge-offline">{t("images.dangling")}</span>
+            )}
+          </div>
+        </td>
+        <td className="px-4 py-3 font-mono text-theme-text-muted">{shortId(image.id)}</td>
+        <td className="px-4 py-3 font-mono text-theme-text-secondary">{formatBytes(image.size)}</td>
+        <td className="px-4 py-3 text-theme-text-muted">{formatDate(image.created, locale)}</td>
+        <td className="px-4 py-3">
+          {users.length > 0 ? (
+            <span className="badge-accent">{t("relations.inUse", { count: users.length })}</span>
+          ) : (
+            <span className="badge-offline">{t("relations.unused")}</span>
+          )}
+        </td>
+        <td className="px-4 py-3 text-right">
+          <IconButton
+            icon={<TrashIcon size="sm" />}
+            label={t("action.delete")}
+            variant="ghost"
+            colorScheme="red"
+            size="sm"
+            disabled={busy}
+            onClick={onDelete}
+            data-testid={`image-delete-${shortId(image.id)}`}
+          />
+        </td>
+      </tr>
+      {expanded && (
+        <tr className="border-b border-theme-border-primary/60" data-testid={`image-members-${shortId(image.id)}`}>
+          <td colSpan={6} className="bg-theme-bg-secondary/30 px-4 py-3">
+            <p className="mb-2 text-[10px] font-mono uppercase tracking-wider text-theme-text-muted">
+              {t("relations.usedBy")}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {users.map((container) => (
+                <span
+                  key={container.id}
+                  className="rounded border border-theme-border-secondary bg-theme-bg-tertiary px-2 py-0.5 font-mono text-[10px] text-theme-text-secondary"
+                >
+                  {container.name || shortId(container.id)}
+                </span>
+              ))}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
 function VolumeRow({
   volume,
+  containers,
   busy,
   t,
   locale,
   onDelete,
-}: RowCommon & { volume: DockerVolume; onDelete: () => void }) {
+}: RowCommon & {
+  volume: DockerVolume;
+  containers: DockerContainer[];
+  onDelete: () => void;
+}) {
+  const consumers = containers.filter((container) =>
+    (container.volumeNames ?? []).includes(volume.name),
+  );
   return (
-    <div className="module-card px-4 py-3 flex items-center justify-between gap-4">
-      <div className="min-w-0">
+    <div className="module-card px-4 py-3 space-y-2">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
         <div className="flex items-center gap-2">
           <FolderIcon size="sm" className="text-theme-text-muted shrink-0" />
           <span className="font-mono text-sm text-theme-text-primary truncate" title={volume.name}>
@@ -3066,6 +3505,11 @@ function VolumeRow({
           </span>
           <span className="badge-accent">{volume.driver}</span>
           <span className="badge-offline">{volume.scope}</span>
+          {consumers.length > 0 ? (
+            <span className="badge-accent">{t("relations.inUse", { count: consumers.length })}</span>
+          ) : (
+            <span className="badge-offline">{t("relations.unused")}</span>
+          )}
         </div>
         <p
           className="mt-1 text-[11px] font-mono text-theme-text-muted truncate"
@@ -3089,6 +3533,24 @@ function VolumeRow({
           data-testid={`volume-delete-${volume.name}`}
         />
       </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[10px] font-mono uppercase tracking-wider text-theme-text-muted">
+          {t("relations.volumeUsedBy")}
+        </span>
+        {consumers.length === 0 ? (
+          <span className="text-[11px] text-theme-text-muted">{t("relations.noConsumers")}</span>
+        ) : (
+          consumers.map((container) => (
+            <span
+              key={container.id}
+              className="rounded border border-theme-border-secondary bg-theme-bg-tertiary px-1.5 py-0.5 font-mono text-[10px] text-theme-text-secondary"
+            >
+              {container.name || shortId(container.id)}
+            </span>
+          ))
+        )}
+      </div>
     </div>
   );
 }
@@ -3100,10 +3562,11 @@ function NetworkRow({
   onDelete,
 }: RowCommon & { network: DockerNetwork; onDelete: () => void }) {
   const builtin = BUILTIN_NETWORKS.has(network.name);
-  const attached = network.containers.map((c) => c.name || shortId(c.id)).join(", ");
+  const [expanded, setExpanded] = useState(false);
   return (
-    <div className="module-card px-4 py-3 flex items-center justify-between gap-4">
-      <div className="min-w-0">
+    <div className="module-card px-4 py-3 space-y-2">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <NetworkIcon size="sm" className="text-theme-text-muted shrink-0" />
           <span className="font-mono text-sm text-theme-text-primary truncate" title={network.name}>
@@ -3113,9 +3576,29 @@ function NetworkRow({
           <span className="badge-offline">{network.scope}</span>
           {network.internal && <span className="badge-offline">{t("networks.internal")}</span>}
         </div>
-        <p className="mt-1 text-[11px] text-theme-text-muted truncate" title={attached}>
-          {attached || t("networks.noContainers")}
-        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-theme-text-muted">
+          {network.subnet && (
+            <span className="font-mono">
+              {t("relations.subnet")}: {network.subnet}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            disabled={network.containers.length === 0}
+            aria-expanded={expanded}
+            className="inline-flex items-center gap-1 rounded text-theme-text-muted hover:text-theme-text-primary disabled:cursor-default disabled:hover:text-theme-text-muted"
+            data-testid={`network-expand-${network.name}`}
+          >
+            {network.containers.length > 0 &&
+              (expanded ? <ChevronDownIcon size="sm" /> : <ChevronRightIcon size="sm" />)}
+            <span>
+              {network.containers.length === 0
+                ? t("networks.noContainers")
+                : t("relations.members", { count: network.containers.length })}
+            </span>
+          </button>
+        </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <IconButton
@@ -3129,6 +3612,21 @@ function NetworkRow({
           data-testid={`network-delete-${network.name}`}
         />
       </div>
+      </div>
+      {expanded && network.containers.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" data-testid={`network-members-${network.name}`}>
+          {network.containers.map((container) => (
+            <span
+              key={container.id}
+              className="inline-flex flex-wrap items-center gap-1.5 rounded border border-theme-border-secondary bg-theme-bg-tertiary px-1.5 py-0.5 font-mono text-[10px] text-theme-text-secondary"
+            >
+              <span>{container.name || shortId(container.id)}</span>
+              {container.ipv4 && <span className="text-theme-text-muted">{container.ipv4}</span>}
+              {container.ipv6 && <span className="text-theme-text-muted">{container.ipv6}</span>}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

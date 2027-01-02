@@ -8,7 +8,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { DockerContainer, DockerDiskUsage, DockerError } from "../types/docker";
+import type {
+  DockerContainer,
+  DockerDiskUsage,
+  DockerError,
+  DockerPruneTarget,
+} from "../types/docker";
 import { dockerService, normalizeDockerError } from "../services/dockerService";
 import { useDockerStore } from "../store/dockerStore";
 import { useDockerEngineDraftStore } from "../store/dockerEngineDraftStore";
@@ -18,9 +23,8 @@ import { diskRefreshIntervalMs } from "./dockerRefresh";
 import { useWindowVisible } from "../hooks/useWindowVisible";
 import { Button, IconButton } from "./ui/Button";
 import { Modal } from "./ui/Modal";
-import { Checkbox, Input, Select } from "./ui/Input";
+import { Input, Select } from "./ui/Input";
 import { LoadingSpinner } from "./ui/States";
-import { ConfirmDialog } from "./ConfirmDialog";
 import { startDockerTask } from "./DockerTaskLog";
 import {
   parseDaemonConfig,
@@ -28,6 +32,26 @@ import {
 } from "./daemonFields";
 import { StringListField } from "./ui/ListField";
 import { CloseIcon, RefreshIcon, WarningIcon } from "./icons";
+
+const CLEANUP_TARGETS: DockerPruneTarget[] = [
+  "danglingImages",
+  "stoppedContainers",
+  "unusedNetworks",
+  "buildCache",
+  "unusedImages",
+  "unusedVolumes",
+];
+
+const CLEANUP_COMMANDS: Record<DockerPruneTarget, string> = {
+  danglingImages: "docker image prune -f",
+  stoppedContainers: "docker container prune -f",
+  unusedNetworks: "docker network prune -f",
+  buildCache: "docker builder prune -f -a",
+  unusedImages: "docker image prune -f -a",
+  unusedVolumes: "docker volume prune -f",
+};
+
+const BUILTIN_NETWORKS = new Set(["bridge", "host", "none"]);
 
 /**
  * daemon.json editor. The form is the default because the raw textarea made a
@@ -281,14 +305,65 @@ export function DockerEnginePanel({
   const [disk, setDisk] = useState<DockerDiskUsage | null>(null);
   const [diskLoading, setDiskLoading] = useState(false);
   const [diskError, setDiskError] = useState<DockerError | null>(null);
-  const [pruneAll, setPruneAll] = useState(false);
-  const [pruneVolumes, setPruneVolumes] = useState(false);
-  const [pruneConfirm, setPruneConfirm] = useState(false);
+  const [pruneTarget, setPruneTarget] = useState<DockerPruneTarget | null>(null);
+  const [prunePhrase, setPrunePhrase] = useState("");
+  const storedImages = useDockerStore((state) => state.images);
+  const storedVolumes = useDockerStore((state) => state.volumes);
+  const storedNetworks = useDockerStore((state) => state.networks);
 
   const runningContainers = useMemo(
     () => containers.filter((container) => container.running),
     [containers],
   );
+
+  const cleanup = useMemo(() => {
+    const entries = new Map((disk?.entries ?? []).map((entry) => [entry.kind, entry]));
+    const dangling = storedImages.filter((image) => image.repoTags.length === 0);
+    const danglingSize = dangling.reduce((total, image) => total + image.size, 0);
+    const imagesEntry = entries.get("images");
+    const containersEntry = entries.get("containers");
+    const volumesEntry = entries.get("volumes");
+    const cacheEntry = entries.get("buildCache");
+    const stoppedCount =
+      containersEntry && containersEntry.total >= containersEntry.active
+        ? containersEntry.total - containersEntry.active
+        : containers.filter((container) => !container.running).length;
+    const unusedNetworkCount = storedNetworks.filter(
+      (network) =>
+        !BUILTIN_NETWORKS.has(network.name) && network.containers.length === 0,
+    ).length;
+    const usedVolumeNames = new Set(containers.flatMap((container) => container.volumeNames ?? []));
+    const unusedVolumeCount =
+      volumesEntry && volumesEntry.total >= volumesEntry.active
+        ? volumesEntry.total - volumesEntry.active
+        : storedVolumes.filter((volume) => !usedVolumeNames.has(volume.name)).length;
+    return {
+      danglingImages: {
+        enabled: dangling.length > 0,
+        meta: `${dangling.length} · ${formatSize(danglingSize)}`,
+      },
+      stoppedContainers: {
+        enabled: stoppedCount > 0,
+        meta: `${stoppedCount} · ${formatSize(containersEntry?.reclaimable ?? 0)}`,
+      },
+      unusedNetworks: {
+        enabled: unusedNetworkCount > 0,
+        meta: String(unusedNetworkCount),
+      },
+      buildCache: {
+        enabled: (cacheEntry?.reclaimable ?? 0) > 0,
+        meta: formatSize(cacheEntry?.reclaimable ?? 0),
+      },
+      unusedImages: {
+        enabled: (imagesEntry?.reclaimable ?? 0) > 0,
+        meta: formatSize(imagesEntry?.reclaimable ?? 0),
+      },
+      unusedVolumes: {
+        enabled: unusedVolumeCount > 0,
+        meta: formatSize(volumesEntry?.reclaimable ?? 0),
+      },
+    } satisfies Record<DockerPruneTarget, { enabled: boolean; meta: string }>;
+  }, [containers, disk, storedImages, storedNetworks, storedVolumes]);
 
   /**
    * Requests belong to the distribution that started them. `distro` is a prop, so
@@ -360,6 +435,8 @@ export function DockerEnginePanel({
     setPassword("");
     setLoginMessage(null);
     setLoginError(null);
+    setPruneTarget(null);
+    setPrunePhrase("");
     void loadConfig(false);
     return () => {
       // A response still in flight must not write into the shared draft store after this
@@ -507,20 +584,19 @@ export function DockerEnginePanel({
     }
   };
 
-  const prune = async () => {
+  const prune = async (target: DockerPruneTarget) => {
     setDiskError(null);
-    const flags = `${pruneAll ? " --all" : ""}${pruneVolumes ? " --volumes" : ""}`;
     const outcome = await startDockerTask({
-      title: t("disk.prune"),
-      command: `docker system prune -f${flags}`,
+      title: t("diskCleanup.confirmTitle", { target: t(`diskCleanup.cards.${target}`) }),
+      command: CLEANUP_COMMANDS[target],
       distro,
       run: (session, onEvent) =>
-        dockerService.startPruneSystem(distro, pruneAll, pruneVolumes, session, onEvent),
+        dockerService.startPruneTarget(distro, target, session, onEvent),
     });
     if (outcome === "done") {
       useNotificationStore.getState().addNotification({
         type: "success",
-        title: t("disk.pruneDone"),
+        title: t("diskCleanup.doneTitle"),
         message: t("task.done"),
       });
       await loadDisk();
@@ -529,6 +605,8 @@ export function DockerEnginePanel({
   };
 
   const hasDataRoot = /"data-root"\s*:/.test(config);
+  const pruneLabel = pruneTarget ? t(`diskCleanup.cards.${pruneTarget}`) : "";
+  const prunePhraseValue = t("diskCleanup.phraseValue");
 
   return (
     <div className="space-y-4" data-testid="docker-engine-config">
@@ -687,24 +765,47 @@ export function DockerEnginePanel({
             <p className="pt-1 text-[11px] text-theme-text-muted">
               {t("disk.total", { size: formatSize(disk.totalSize), reclaimable: formatSize(disk.totalReclaimable) })}
             </p>
+            <div className="grid gap-2 border-t border-theme-border-primary pt-3 sm:grid-cols-2" data-testid="docker-disk-cleanup">
+              {CLEANUP_TARGETS.map((target) => {
+                const state = cleanup[target];
+                return (
+                  <div
+                    key={target}
+                    className="flex min-w-0 flex-col gap-2 rounded-md border border-theme-border-primary bg-theme-bg-secondary/40 p-3"
+                    data-testid={`docker-disk-cleanup-${target}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-theme-text-primary">
+                          {t(`diskCleanup.cards.${target}`)}
+                        </p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-theme-text-muted">
+                          {t(`diskCleanup.cards.${target}Hint`)}
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="shrink-0"
+                        disabled={busy || !state.enabled}
+                        onClick={() => {
+                          setPrunePhrase("");
+                          setPruneTarget(target);
+                        }}
+                        data-testid={`docker-disk-prune-${target}`}
+                      >
+                        {t("diskCleanup.prune")}
+                      </Button>
+                    </div>
+                    <span className="font-mono text-[10px] text-theme-text-muted">{state.meta}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         ) : (
           <p className="text-xs text-theme-text-muted">{t("disk.empty")}</p>
         )}
-        <div className="flex flex-wrap items-center gap-4 border-t border-theme-border-primary pt-3">
-          <Checkbox label={t("disk.pruneAll")} checked={pruneAll} onChange={(event) => setPruneAll(event.target.checked)} />
-          <Checkbox label={t("disk.pruneVolumes")} checked={pruneVolumes} onChange={(event) => setPruneVolumes(event.target.checked)} />
-          <Button
-            variant="secondary"
-            size="sm"
-            className="ml-auto"
-            disabled={busy}
-            onClick={() => setPruneConfirm(true)}
-            data-testid="docker-disk-prune"
-          >
-            {t("disk.prune")}
-          </Button>
-        </div>
       </section>
 
       {/* Apply / restart confirmation */}
@@ -767,18 +868,78 @@ export function DockerEnginePanel({
         </Modal>
       )}
 
-      <ConfirmDialog
-        isOpen={pruneConfirm}
-        title={t("disk.pruneConfirmTitle")}
-        message={t("disk.pruneConfirmMessage")}
-        confirmLabel={t("disk.prune")}
-        danger
-        onCancel={() => setPruneConfirm(false)}
-        onConfirm={() => {
-          setPruneConfirm(false);
-          void prune();
-        }}
-      />
+      {pruneTarget && (
+        <Modal
+          isOpen
+          onClose={() => {
+            setPruneTarget(null);
+            setPrunePhrase("");
+          }}
+          size="lg"
+          labelledBy="docker-disk-prune-confirm-title"
+        >
+          <div className="p-5 space-y-3" data-testid="docker-disk-prune-dialog">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="docker-disk-prune-confirm-title" className="text-sm font-semibold text-theme-text-primary">
+                {t("diskCleanup.confirmTitle", { target: pruneLabel })}
+              </h2>
+              <IconButton
+                icon={<CloseIcon size="sm" />}
+                label={t("close")}
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPruneTarget(null);
+                  setPrunePhrase("");
+                }}
+              />
+            </div>
+            <p className="text-xs leading-relaxed text-theme-text-secondary">
+              {t("diskCleanup.confirmMessage", { target: pruneLabel })}
+            </p>
+            <Input
+              size="sm"
+              label={t("diskCleanup.phrase")}
+              value={prunePhrase}
+              onChange={(event) => setPrunePhrase(event.target.value)}
+              placeholder={t("diskCleanup.phrasePlaceholder", { phrase: prunePhraseValue })}
+              data-testid="docker-disk-prune-phrase"
+            />
+            {prunePhrase.length > 0 && prunePhrase.trim() !== prunePhraseValue && (
+              <p className="text-[11px] text-theme-status-error" role="alert">
+                {t("diskCleanup.phraseMismatch")}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t border-theme-border-primary pt-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPruneTarget(null);
+                  setPrunePhrase("");
+                }}
+              >
+                {t("close")}
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={busy || prunePhrase.trim() !== prunePhraseValue}
+                onClick={() => {
+                  if (!pruneTarget) return;
+                  const target = pruneTarget;
+                  setPruneTarget(null);
+                  setPrunePhrase("");
+                  void prune(target);
+                }}
+                data-testid="docker-disk-prune-confirm"
+              >
+                {t("diskCleanup.confirm")}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

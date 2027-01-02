@@ -35,6 +35,10 @@ export interface DockerContainer {
   id: string;
   name: string;
   image: string;
+  /** Full image ID; the name alone cannot tell which image an untagged row uses. */
+  imageId?: string;
+  /** Named volumes mounted by this container. */
+  volumeNames?: string[];
   state: string;
   running: boolean;
   health: string | null;
@@ -71,6 +75,7 @@ export interface DockerNetwork {
   name: string;
   driver: string;
   scope: string;
+  subnet?: string;
   internal: boolean;
   containers: DockerNetworkContainer[];
 }
@@ -107,9 +112,71 @@ export interface DockerContainerStats {
   memoryUsed: number;
   memoryLimit: number;
   memoryPercent: number;
+  networkRx?: number;
+  networkTx?: number;
+  blockRead?: number;
+  blockWrite?: number;
+  pids?: number;
 }
 
-export type ContainerActionName = "start" | "stop" | "restart" | "remove" | "unpause";
+export type ContainerActionName = "start" | "stop" | "restart" | "remove" | "pause" | "unpause";
+
+export interface DockerContainerMount {
+  kind: string;
+  name: string;
+  source: string;
+  destination: string;
+  readOnly: boolean;
+}
+
+export interface DockerContainerNetworkInfo {
+  name: string;
+  ipv4Address: string;
+  ipv6Address: string;
+  gateway: string;
+  macAddress: string;
+  aliases: string[];
+}
+
+export interface DockerContainerProcess {
+  pid: number;
+  user: string;
+  cpu: string;
+  memory: string;
+  elapsed: string;
+  command: string;
+}
+
+export interface DockerEnvironmentVariable {
+  key: string;
+  value: string;
+}
+
+export interface DockerContainerDetail {
+  id: string;
+  name: string;
+  image: string;
+  imageId: string;
+  created: string;
+  command: string;
+  restartPolicy: string;
+  state: string;
+  running: boolean;
+  health: string | null;
+  ports: DockerPortBinding[];
+  mounts: DockerContainerMount[];
+  networks: DockerContainerNetworkInfo[];
+  environment: DockerEnvironmentVariable[];
+  processes: DockerContainerProcess[];
+}
+
+export type DockerPruneTarget =
+  | "danglingImages"
+  | "unusedImages"
+  | "stoppedContainers"
+  | "unusedNetworks"
+  | "unusedVolumes"
+  | "buildCache";
 
 /** One message on the stats channel: a sample, or the stream's final error. */
 export type StatsEvent =

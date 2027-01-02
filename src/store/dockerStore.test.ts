@@ -94,6 +94,7 @@ describe("dockerStore", () => {
     const oldVolume = { name: "v-old" } as unknown as DockerSnapshot["volumes"][number];
     const oldNetwork = { id: "n-old" } as unknown as DockerSnapshot["networks"][number];
     const newImage = { id: "i-new" } as unknown as DockerSnapshot["images"][number];
+    const newContainer = { id: "c-new" } as unknown as DockerSnapshot["containers"][number];
     useDockerStore.setState({
       distro: "Ubuntu",
       engine: ubuntuEngine,
@@ -104,7 +105,7 @@ describe("dockerStore", () => {
     });
     service.snapshot.mockResolvedValue({
       engine: ubuntuEngine,
-      containers: [],
+      containers: [newContainer],
       images: [newImage],
       volumes: [],
       networks: [],
@@ -116,7 +117,9 @@ describe("dockerStore", () => {
     expect(service.snapshot).toHaveBeenCalledWith("Ubuntu", "images");
     const state = useDockerStore.getState();
     expect(state.images).toEqual([newImage]);
-    expect(state.containers).toEqual([oldContainer]);
+    // Image usage needs the container list, so the images scope reads and
+    // replaces containers too; volumes/networks remain untouched.
+    expect(state.containers).toEqual([newContainer]);
     expect(state.volumes).toEqual([oldVolume]);
     expect(state.networks).toEqual([oldNetwork]);
   });
@@ -604,6 +607,23 @@ describe("dockerStore", () => {
     expect(service.composeAction).toHaveBeenCalledWith("Ubuntu", "site", "up", false, false);
     expect(await useDockerStore.getState().composeSave("Ubuntu", "site", "services: {}", false)).toBe(true);
     expect(service.composeSave).toHaveBeenCalledWith("Ubuntu", "site", "services: {}", false);
+    expect(useDockerStore.getState().pendingAction).toBeNull();
+  });
+
+  it("runs batch actions sequentially and reports partial failures", async () => {
+    useDockerStore.setState({ distro: "Ubuntu", engine: ubuntuEngine });
+    service.containerAction
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ kind: "commandFailed", message: "boom" });
+
+    const result = await useDockerStore
+      .getState()
+      .containerBatchAction("Ubuntu", ["a", "b"], "pause");
+
+    expect(result).toEqual({ succeeded: 1, failed: 1 });
+    expect(service.containerAction).toHaveBeenNthCalledWith(1, "Ubuntu", "a", "pause");
+    expect(service.containerAction).toHaveBeenNthCalledWith(2, "Ubuntu", "b", "pause");
+    expect(service.snapshot).toHaveBeenCalledWith("Ubuntu");
     expect(useDockerStore.getState().pendingAction).toBeNull();
   });
 });

@@ -90,6 +90,10 @@ pub struct DockerContainer {
     pub id: String,
     pub name: String,
     pub image: String,
+    /// Full image ID (the name in `image` can be a tag or a short ID).
+    pub image_id: String,
+    /// Named volumes attached to this container, used to show volume consumers.
+    pub volume_names: Vec<String>,
     pub state: String,
     pub running: bool,
     pub health: Option<String>,
@@ -135,8 +139,68 @@ pub struct DockerNetwork {
     pub name: String,
     pub driver: String,
     pub scope: String,
+    pub subnet: String,
     pub internal: bool,
     pub containers: Vec<DockerNetworkContainer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainerMount {
+    pub kind: String,
+    pub name: String,
+    pub source: String,
+    pub destination: String,
+    pub read_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainerNetworkInfo {
+    pub name: String,
+    pub ipv4_address: String,
+    pub ipv6_address: String,
+    pub gateway: String,
+    pub mac_address: String,
+    pub aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainerProcess {
+    pub pid: u32,
+    pub user: String,
+    pub cpu: String,
+    pub memory: String,
+    pub elapsed: String,
+    pub command: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerEnvironmentVariable {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainerDetail {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub image_id: String,
+    pub created: String,
+    pub command: String,
+    pub restart_policy: String,
+    pub state: String,
+    pub running: bool,
+    pub health: Option<String>,
+    pub ports: Vec<DockerPortBinding>,
+    pub mounts: Vec<DockerContainerMount>,
+    pub networks: Vec<DockerContainerNetworkInfo>,
+    pub environment: Vec<DockerEnvironmentVariable>,
+    pub processes: Vec<DockerContainerProcess>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,6 +219,11 @@ pub struct DockerContainerStats {
     pub memory_used: u64,
     pub memory_limit: u64,
     pub memory_percent: f64,
+    pub network_rx: u64,
+    pub network_tx: u64,
+    pub block_read: u64,
+    pub block_write: u64,
+    pub pids: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +232,7 @@ pub enum ContainerAction {
     Stop,
     Restart,
     Remove,
+    Pause,
     Unpause,
 }
 
@@ -173,6 +243,7 @@ impl ContainerAction {
             "stop" => Some(Self::Stop),
             "restart" => Some(Self::Restart),
             "remove" => Some(Self::Remove),
+            "pause" => Some(Self::Pause),
             "unpause" => Some(Self::Unpause),
             _ => None,
         }
@@ -533,6 +604,8 @@ fn parse_container(container: Value) -> DockerContainer {
         image: str_at(&container, "/Config/Image")
             .or_else(|| str_at(&container, "/Image"))
             .unwrap_or_default(),
+        image_id: str_at(&container, "/Image").unwrap_or_default(),
+        volume_names: volume_names_from_mounts(container.get("Mounts")),
         running: state_is_running(&state),
         state,
         health: str_at(&container, "/State/Health/Status"),
@@ -554,6 +627,8 @@ fn parse_container_http(container: &Value) -> DockerContainer {
             .trim_start_matches('/')
             .to_string(),
         image: str_at(container, "/Image").unwrap_or_default(),
+        image_id: str_at(container, "/ImageID").unwrap_or_default(),
+        volume_names: volume_names_from_mounts(container.get("Mounts")),
         running: state_is_running(&state),
         state,
         health: health_from_status(&str_at(container, "/Status").unwrap_or_default()),
@@ -561,6 +636,36 @@ fn parse_container_http(container: &Value) -> DockerContainer {
         compose_service: str_at(container, "/Labels/com.docker.compose.service"),
         ports: parse_http_ports(container.get("Ports")),
     }
+}
+
+/// Named volumes attached to a container. `/containers/json` and
+/// `docker inspect` both expose `/Mounts` with the same Type/Name fields.
+fn volume_names_from_mounts(mounts: Option<&Value>) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Some(items) = mounts.and_then(Value::as_array) {
+        for mount in items {
+            if str_at(mount, "/Type").as_deref() != Some("volume") {
+                continue;
+            }
+            if let Some(name) = str_at(mount, "/Name") {
+                if !name.is_empty() && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    names
+}
+
+/// IPAM subnet from `/networks` / `docker network inspect`. Engines without
+/// IPAM (host/none) simply leave it empty.
+fn network_subnet(network: &Value) -> String {
+    network
+        .pointer("/IPAM/Config")
+        .and_then(Value::as_array)
+        .and_then(|configs| configs.first())
+        .and_then(|config| str_at(config, "/Subnet"))
+        .unwrap_or_default()
 }
 
 /// Extract the health word Docker appends to the human `Status` text.
@@ -652,6 +757,9 @@ pub fn container_action(
         ContainerAction::Remove => {
             run_docker(distro, &["rm", "-f", container])?;
         }
+        ContainerAction::Pause => {
+            run_docker(distro, &["pause", container])?;
+        }
         ContainerAction::Unpause => {
             run_docker(distro, &["unpause", container])?;
         }
@@ -685,6 +793,212 @@ pub fn container_logs(
     })
 }
 
+/// Quote one argv word for the read-only "start command" row in the details
+/// dialog. This never goes back to a shell; it only keeps argument boundaries
+/// visible to the user.
+fn quote_command_arg(arg: &str) -> String {
+    if arg.is_empty() {
+        return "\"\"".to_string();
+    }
+    let plain = arg.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '_' | '.' | '/' | ':' | '@' | '%' | '+' | '=' | ',' | '-')
+    });
+    if plain {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
+fn container_command(value: &Value) -> String {
+    let mut parts = Vec::new();
+    for pointer in ["/Config/Entrypoint", "/Config/Cmd"] {
+        if let Some(items) = value.pointer(pointer).and_then(Value::as_array) {
+            for item in items {
+                if let Some(arg) = item.as_str() {
+                    parts.push(quote_command_arg(arg));
+                }
+            }
+        }
+    }
+    parts.join(" ")
+}
+
+fn container_restart_policy(value: &Value) -> String {
+    let name = str_at(value, "/HostConfig/RestartPolicy/Name").unwrap_or_default();
+    let retries = value
+        .pointer("/HostConfig/RestartPolicy/MaximumRetryCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if name == "on-failure" && retries > 0 {
+        format!("on-failure:{}", retries)
+    } else if name.is_empty() {
+        "no".to_string()
+    } else {
+        name
+    }
+}
+
+fn parse_container_environment(value: &Value) -> Vec<DockerEnvironmentVariable> {
+    let mut result = Vec::new();
+    if let Some(items) = value.pointer("/Config/Env").and_then(Value::as_array) {
+        for item in items {
+            let Some(entry) = item.as_str() else {
+                continue;
+            };
+            let (key, value) = entry.split_once('=').unwrap_or((entry, ""));
+            result.push(DockerEnvironmentVariable {
+                key: key.to_string(),
+                value: value.to_string(),
+            });
+        }
+    }
+    result
+}
+
+fn parse_container_mounts(value: &Value) -> Vec<DockerContainerMount> {
+    let mut result = Vec::new();
+    if let Some(items) = value.get("Mounts").and_then(Value::as_array) {
+        for mount in items {
+            result.push(DockerContainerMount {
+                kind: str_at(mount, "/Type").unwrap_or_default(),
+                name: str_at(mount, "/Name").unwrap_or_default(),
+                source: str_at(mount, "/Source").unwrap_or_default(),
+                destination: str_at(mount, "/Destination").unwrap_or_default(),
+                read_only: mount
+                    .get("RW")
+                    .and_then(Value::as_bool)
+                    .map(|rw| !rw)
+                    .unwrap_or(false),
+            });
+        }
+    }
+    result
+}
+
+fn parse_container_network_info(value: &Value) -> Vec<DockerContainerNetworkInfo> {
+    let mut result = Vec::new();
+    if let Some(networks) = value
+        .pointer("/NetworkSettings/Networks")
+        .and_then(Value::as_object)
+    {
+        for (name, endpoint) in networks {
+            result.push(DockerContainerNetworkInfo {
+                name: name.clone(),
+                ipv4_address: str_at(endpoint, "/IPAddress").unwrap_or_default(),
+                ipv6_address: str_at(endpoint, "/GlobalIPv6Address").unwrap_or_default(),
+                gateway: str_at(endpoint, "/Gateway").unwrap_or_default(),
+                mac_address: str_at(endpoint, "/MacAddress").unwrap_or_default(),
+                aliases: string_array(endpoint, "/Aliases"),
+            });
+        }
+    }
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result
+}
+
+fn parse_container_processes(stdout: &str) -> Vec<DockerContainerProcess> {
+    let mut result = Vec::new();
+    for line in stdout.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let Ok(pid) = parts[0].parse::<u32>() else {
+            continue;
+        };
+        result.push(DockerContainerProcess {
+            pid,
+            user: parts[1].to_string(),
+            cpu: parts[2].to_string(),
+            memory: parts[3].to_string(),
+            elapsed: parts[4].to_string(),
+            command: parts[5..].join(" "),
+        });
+    }
+    result
+}
+
+fn read_container_processes(distro: &str, container: &str) -> Vec<DockerContainerProcess> {
+    // `docker top` accepts ps arguments on Linux. Some minimal distributions
+    // reject -eo; the default output is still parseable when its first column
+    // is a PID, and an empty list is safer than failing the whole details view.
+    for args in [
+        vec!["top", container, "-eo", "pid,user,pcpu,pmem,etime,args"],
+        vec!["top", container],
+    ] {
+        if let Ok(output) = run_docker_output(distro, &args) {
+            let processes = parse_container_processes(&output.stdout);
+            if !processes.is_empty() {
+                return processes;
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn parse_container_detail(
+    container: &Value,
+    processes: Vec<DockerContainerProcess>,
+) -> DockerContainerDetail {
+    let state = str_at(container, "/State/Status").unwrap_or_else(|| "unknown".to_string());
+    let running = container
+        .pointer("/State/Running")
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| state_is_running(&state));
+    DockerContainerDetail {
+        id: str_at(container, "/Id").unwrap_or_default(),
+        name: str_at(container, "/Name")
+            .unwrap_or_default()
+            .trim_start_matches('/')
+            .to_string(),
+        image: str_at(container, "/Config/Image")
+            .or_else(|| str_at(container, "/Image"))
+            .unwrap_or_default(),
+        image_id: str_at(container, "/Image").unwrap_or_default(),
+        created: str_at(container, "/Created").unwrap_or_default(),
+        command: container_command(container),
+        restart_policy: container_restart_policy(container),
+        state,
+        running,
+        health: str_at(container, "/State/Health/Status"),
+        ports: parse_ports(container.pointer("/NetworkSettings/Ports")),
+        mounts: parse_container_mounts(container),
+        networks: parse_container_network_info(container),
+        environment: parse_container_environment(container),
+        processes,
+    }
+}
+
+pub fn container_details(
+    distro: &str,
+    container: &str,
+) -> Result<DockerContainerDetail, DockerError> {
+    validate_distro(distro)?;
+    ensure_distro_running(distro)?;
+    validate_ref(container, "container")?;
+    let output = run_docker_output(distro, &["inspect", container])?;
+    let values = parse_inspect_array(&output.stdout, "container")?;
+    let value = values.into_iter().next().ok_or_else(|| {
+        DockerError::new(
+            DockerErrorKind::Parse,
+            "docker inspect returned no container details",
+        )
+    })?;
+    let running = value
+        .pointer("/State/Running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let processes = if running {
+        read_container_processes(distro, container)
+    } else {
+        Vec::new()
+    };
+    Ok(parse_container_detail(&value, processes))
+}
+
+// ==================== Container creation ====================
 // ==================== Container creation ====================
 
 // Bounds that keep one `docker run` far below the distro's `execve` argv limit
@@ -1800,6 +2114,21 @@ fn parse_stats_line(line: &str) -> Option<DockerContainerStats> {
         .and_then(Value::as_str)
         .map(parse_memory_usage)
         .unwrap_or((0, 0));
+    let (network_rx, network_tx) = value
+        .get("NetIO")
+        .and_then(Value::as_str)
+        .map(parse_io_pair)
+        .unwrap_or((0, 0));
+    let (block_read, block_write) = value
+        .get("BlockIO")
+        .and_then(Value::as_str)
+        .map(parse_io_pair)
+        .unwrap_or((0, 0));
+    let pids = value
+        .get("PIDs")
+        .and_then(Value::as_str)
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .unwrap_or(0);
 
     Some(DockerContainerStats {
         id,
@@ -1816,6 +2145,11 @@ fn parse_stats_line(line: &str) -> Option<DockerContainerStats> {
             .and_then(Value::as_str)
             .map(parse_percent)
             .unwrap_or(0.0),
+        network_rx,
+        network_tx,
+        block_read,
+        block_write,
+        pids,
     })
 }
 
@@ -1832,6 +2166,13 @@ fn parse_memory_usage(text: &str) -> (u64, u64) {
     let used = parts.next().map(parse_docker_size).unwrap_or(0);
     let limit = parts.next().map(parse_docker_size).unwrap_or(0);
     (used, limit)
+}
+
+fn parse_io_pair(text: &str) -> (u64, u64) {
+    let mut parts = text.split(" / ");
+    let first = parts.next().map(parse_docker_size).unwrap_or(0);
+    let second = parts.next().map(parse_docker_size).unwrap_or(0);
+    (first, second)
 }
 
 /// Parse Docker CLI size strings such as `47.68MiB`, `471kB`, `15.6GiB`.
@@ -1961,6 +2302,20 @@ pub fn prune_volumes(distro: &str) -> Result<String, DockerError> {
     run_docker(distro, &["volume", "prune", "-f"])
 }
 
+/// Per-category cleanup used by the disk usage cards. Only the fixed command
+/// shapes below are accepted; the caller cannot inject arbitrary prune flags.
+fn prune_target_args(target: &str) -> Result<Vec<&'static str>, DockerError> {
+    match target {
+        "danglingImages" => Ok(vec!["image", "prune", "-f"]),
+        "unusedImages" => Ok(vec!["image", "prune", "-f", "-a"]),
+        "stoppedContainers" => Ok(vec!["container", "prune", "-f"]),
+        "unusedNetworks" => Ok(vec!["network", "prune", "-f"]),
+        "unusedVolumes" => Ok(vec!["volume", "prune", "-f"]),
+        "buildCache" => Ok(vec!["builder", "prune", "-f", "-a"]),
+        other => Err(invalid("prune target", other)),
+    }
+}
+
 // ==================== Networks ====================
 
 fn parse_network(network: Value) -> DockerNetwork {
@@ -1985,6 +2340,7 @@ fn parse_network(network: Value) -> DockerNetwork {
         name: str_at(&network, "/Name").unwrap_or_default(),
         driver: str_at(&network, "/Driver").unwrap_or_default(),
         scope: str_at(&network, "/Scope").unwrap_or_default(),
+        subnet: network_subnet(&network),
         internal: network
             .pointer("/Internal")
             .and_then(Value::as_bool)
@@ -2541,13 +2897,17 @@ impl SnapshotScope {
                 networks: false,
             },
             "images" => Self {
-                containers: false,
+                // Image cards show which containers use them, so this scope also
+                // reads the container list (the extra section is cheap in the same
+                // snapshot invocation).
+                containers: true,
                 images: true,
                 volumes: false,
                 networks: false,
             },
             "volumes" => Self {
-                containers: false,
+                // Volume cards list the containers that mount them.
+                containers: true,
                 images: false,
                 volumes: true,
                 networks: false,
@@ -3360,6 +3720,18 @@ pub async fn docker_container_logs(
         .map_err(|e| DockerError::new(DockerErrorKind::CommandFailed, e.to_string()))?
 }
 
+#[tauri::command]
+pub async fn docker_container_details(
+    distro: String,
+    id: String,
+) -> Result<DockerContainerDetail, DockerError> {
+    validate_distro(&distro)?;
+    validate_ref(&id, "container")?;
+    tokio::task::spawn_blocking(move || container_details(&distro, &id))
+        .await
+        .map_err(|e| DockerError::new(DockerErrorKind::CommandFailed, e.to_string()))?
+}
+
 /// Create a container from the form. Answers with the new container id.
 #[tauri::command]
 pub async fn docker_container_create(
@@ -4113,6 +4485,26 @@ pub async fn docker_prune_system_start(
         if volumes {
             args.push("--volumes".to_string());
         }
+        let display = preview_command(&args);
+        run_task_stream(distro, "docker".to_string(), args, display, session, on_event, false)
+    })
+    .await
+    .map_err(|e| DockerError::new(DockerErrorKind::CommandFailed, e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn docker_prune_target_start(
+    distro: String,
+    target: String,
+    session: u64,
+    on_event: tauri::ipc::Channel<TaskEvent>,
+) -> Result<(), DockerError> {
+    tokio::task::spawn_blocking(move || -> Result<(), DockerError> {
+        validate_distro(&distro)?;
+        let args: Vec<String> = prune_target_args(&target)?
+            .into_iter()
+            .map(str::to_string)
+            .collect();
         let display = preview_command(&args);
         run_task_stream(distro, "docker".to_string(), args, display, session, on_event, false)
     })
@@ -5128,6 +5520,10 @@ mod tests {
                     }
                 },
                 "Created": "2026-01-01T00:00:00Z",
+                "Mounts": [
+                    {"Type": "volume", "Name": "site_data", "Source": "/var/lib/docker/volumes/site_data/_data", "Destination": "/data", "RW": true},
+                    {"Type": "bind", "Source": "/tmp", "Destination": "/tmp", "RW": false}
+                ],
                 "State": {"Status": "running", "Running": true, "StartedAt": "2026-01-01T00:00:01Z", "FinishedAt": "0001-01-01T00:00:00Z"},
                 "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
                 "NetworkSettings": {"Ports": {"80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8080"}], "443/tcp": null}}
@@ -5140,6 +5536,8 @@ mod tests {
         assert_eq!(container.id, "abc123");
         assert_eq!(container.name, "web");
         assert_eq!(container.image, "nginx:latest");
+        assert_eq!(container.image_id, "sha256:img");
+        assert_eq!(container.volume_names, vec!["site_data"]);
         assert!(container.running);
         assert_eq!(container.health, None);
         assert_eq!(container.compose_project.as_deref(), Some("site"));
@@ -5167,6 +5565,7 @@ mod tests {
                 "Name": "bridge",
                 "Driver": "bridge",
                 "Scope": "local",
+                "IPAM": {"Config": [{"Subnet": "172.17.0.0/16"}]},
                 "Internal": false,
                 "Containers": {
                     "abc123": {"Name": "web", "IPv4Address": "172.17.0.2/16", "IPv6Address": ""}
@@ -5179,6 +5578,64 @@ mod tests {
         assert_eq!(network.containers.len(), 1);
         assert_eq!(network.containers[0].id, "abc123");
         assert_eq!(network.containers[0].ipv4, "172.17.0.2/16");
+        assert_eq!(network.subnet, "172.17.0.0/16");
+    }
+
+    #[test]
+    fn parses_container_details_environment_networks_mounts_and_processes() {
+        let inspect = r#"[{
+            "Id": "abc123",
+            "Name": "/web",
+            "Image": "sha256:img",
+            "Created": "2026-01-01T00:00:00Z",
+            "Config": {
+                "Image": "nginx:latest",
+                "Entrypoint": ["/docker-entrypoint.sh"],
+                "Cmd": ["nginx", "-g", "daemon off;"],
+                "Env": ["PATH=/usr/bin", "EMPTY=", "PLAIN"]
+            },
+            "State": {"Status": "running", "Running": true, "Health": {"Status": "healthy"}},
+            "HostConfig": {"RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 3}},
+            "Mounts": [{"Type": "volume", "Name": "site_data", "Source": "/s", "Destination": "/data", "RW": false}],
+            "NetworkSettings": {
+                "Ports": {"80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8080"}]},
+                "Networks": {
+                    "frontend": {"IPAddress": "172.18.0.2", "GlobalIPv6Address": "", "Gateway": "172.18.0.1", "MacAddress": "02:42:ac:12:00:02", "Aliases": ["web", "site-web-1"]}
+                }
+            }
+        }]"#;
+        let values = parse_inspect_array(inspect, "container").unwrap();
+        let processes = parse_container_processes(
+            "PID USER %CPU %MEM ELAPSED COMMAND\n1 root 0.5 1.2 2-03:04:05 nginx -g daemon off;\n",
+        );
+        assert_eq!(processes.len(), 1);
+        assert_eq!(processes[0].pid, 1);
+        assert_eq!(processes[0].command, "nginx -g daemon off;");
+
+        let detail = parse_container_detail(&values[0], processes);
+        assert_eq!(detail.id, "abc123");
+        assert_eq!(detail.name, "web");
+        assert_eq!(detail.image, "nginx:latest");
+        assert_eq!(detail.image_id, "sha256:img");
+        assert_eq!(detail.command, "/docker-entrypoint.sh nginx -g 'daemon off;'");
+        assert_eq!(detail.restart_policy, "on-failure:3");
+        assert_eq!(detail.health.as_deref(), Some("healthy"));
+        assert_eq!(detail.ports[0].host_port.as_deref(), Some("8080"));
+        assert_eq!(detail.mounts.len(), 1);
+        assert!(detail.mounts[0].read_only);
+        assert_eq!(detail.mounts[0].name, "site_data");
+        assert_eq!(detail.networks[0].name, "frontend");
+        assert_eq!(detail.networks[0].ipv4_address, "172.18.0.2");
+        assert_eq!(detail.networks[0].aliases, vec!["web", "site-web-1"]);
+        assert_eq!(
+            detail.environment,
+            vec![
+                DockerEnvironmentVariable { key: "PATH".into(), value: "/usr/bin".into() },
+                DockerEnvironmentVariable { key: "EMPTY".into(), value: "".into() },
+                DockerEnvironmentVariable { key: "PLAIN".into(), value: "".into() },
+            ]
+        );
+        assert_eq!(detail.processes.len(), 1);
     }
 
     #[test]
@@ -5200,6 +5657,10 @@ mod tests {
         assert_eq!(
             ContainerAction::parse("unpause"),
             Some(ContainerAction::Unpause)
+        );
+        assert_eq!(
+            ContainerAction::parse("pause"),
+            Some(ContainerAction::Pause)
         );
         assert_eq!(ContainerAction::parse("boom"), None);
     }
@@ -5275,6 +5736,11 @@ mod tests {
             stats.memory_limit,
             (7.654_f64 * 1024.0 * 1024.0 * 1024.0).round() as u64
         );
+        assert_eq!(stats.network_rx, 84_700);
+        assert_eq!(stats.network_tx, 57_400);
+        assert_eq!(stats.block_read, 110_000_000);
+        assert_eq!(stats.block_write, 471_000);
+        assert_eq!(stats.pids, 9);
     }
 
     #[test]
@@ -5755,10 +6221,18 @@ mod tests {
             memory_used: 2,
             memory_limit: 3,
             memory_percent: 4.5,
+            network_rx: 5,
+            network_tx: 6,
+            block_read: 7,
+            block_write: 8,
+            pids: 9,
         });
         let value = serde_json::to_value(&sample).unwrap();
         assert_eq!(value["type"], "stats");
         assert_eq!(value["data"]["cpuPercent"], 1.5);
+        assert_eq!(value["data"]["networkRx"], 5);
+        assert_eq!(value["data"]["blockWrite"], 8);
+        assert_eq!(value["data"]["pids"], 9);
 
         let failure = StatsEvent::Error(DockerError::new(
             DockerErrorKind::DaemonUnavailable,
@@ -6348,8 +6822,9 @@ mod tests {
             SnapshotScope::parse(Some("containers")).unwrap().mask(),
             "c"
         );
-        assert_eq!(SnapshotScope::parse(Some("images")).unwrap().mask(), "i");
-        assert_eq!(SnapshotScope::parse(Some("volumes")).unwrap().mask(), "v");
+        // Images and volumes read containers too so their cards can show usage.
+        assert_eq!(SnapshotScope::parse(Some("images")).unwrap().mask(), "ci");
+        assert_eq!(SnapshotScope::parse(Some("volumes")).unwrap().mask(), "cv");
         assert_eq!(
             SnapshotScope::parse(Some("networks")).unwrap().mask(),
             "cn"
@@ -6363,7 +6838,9 @@ mod tests {
 
     #[test]
     fn scoped_snapshot_ignores_unrequested_sections() {
-        let stdout = "@@COMPOSE:ok\nv2\t2.29.1\n@@STACKS:ok\n@@FORMAT:http\n@@ENGINE:ok\n{\"ServerVersion\":\"27.5.1\"}\n@@IMAGES:ok\n[]\n";
+        let stdout = "@@COMPOSE:ok\nv2\t2.29.1\n@@STACKS:ok\n@@FORMAT:http\n@@ENGINE:ok\n{\"ServerVersion\":\"27.5.1\"}\n@@CONTAINERS:ok\n[]\n@@IMAGES:ok\n[]\n";
+        assert_eq!(SnapshotScope::parse(Some("images")).unwrap().mask(), "ci");
+        assert_eq!(SnapshotScope::parse(Some("volumes")).unwrap().mask(), "cv");
         let snapshot = parse_snapshot_scoped(
             "Ubuntu",
             stdout,
@@ -6376,6 +6853,38 @@ mod tests {
         assert!(snapshot.images.is_empty());
         assert!(snapshot.volumes.is_empty());
         assert!(snapshot.networks.is_empty());
+    }
+
+    #[test]
+    fn prune_targets_are_fixed_command_shapes() {
+        assert_eq!(
+            prune_target_args("danglingImages").unwrap(),
+            vec!["image", "prune", "-f"]
+        );
+        assert_eq!(
+            prune_target_args("unusedImages").unwrap(),
+            vec!["image", "prune", "-f", "-a"]
+        );
+        assert_eq!(
+            prune_target_args("stoppedContainers").unwrap(),
+            vec!["container", "prune", "-f"]
+        );
+        assert_eq!(
+            prune_target_args("unusedNetworks").unwrap(),
+            vec!["network", "prune", "-f"]
+        );
+        assert_eq!(
+            prune_target_args("unusedVolumes").unwrap(),
+            vec!["volume", "prune", "-f"]
+        );
+        assert_eq!(
+            prune_target_args("buildCache").unwrap(),
+            vec!["builder", "prune", "-f", "-a"]
+        );
+        assert_eq!(
+            prune_target_args("system;reboot").unwrap_err().kind,
+            DockerErrorKind::InvalidArgument
+        );
     }
 
     #[test]

@@ -309,6 +309,65 @@
     },
     "serviceNameTaken": "Ya hay un servicio con este nombre en el archivo."
   },
+  "containerDetails": {
+    "title": "Container details — {{name}}",
+    "loading": "Reading container details",
+    "tabs": { "overview": "Overview", "processes": "Processes", "networks": "Networks", "environment": "Environment" },
+    "fields": {
+      "created": "Created", "imageId": "Image ID", "command": "Start command", "restartPolicy": "Restart policy",
+      "state": "State", "health": "Health", "ports": "Ports", "mounts": "Mounts", "networks": "Networks",
+      "usage": "Resource usage", "cpu": "CPU", "memory": "Memory", "networkIo": "Network I/O",
+      "blockIo": "Disk I/O", "pids": "PIDs", "noMounts": "No mounts", "readOnly": "Read-only"
+    },
+    "processes": {
+      "empty": "No active processes.", "notRunning": "Container is not running.", "pid": "PID", "user": "User",
+      "cpu": "CPU %", "memory": "Memory %", "elapsed": "Elapsed", "command": "Command"
+    },
+    "networks": {
+      "empty": "No networks attached.", "name": "Network", "ipv4": "IPv4", "ipv6": "IPv6",
+      "gateway": "Gateway", "mac": "MAC", "aliases": "Aliases"
+    },
+    "environment": { "empty": "No environment variables.", "key": "Variable", "value": "Value" }
+  },
+  "containerList": {
+    "viewCards": "Cards", "viewList": "List",
+    "searchPlaceholder": "Search containers by name, image, ID or Compose project",
+    "filterAll": "All", "filterRunning": "Running", "filterStopped": "Stopped",
+    "groupByCompose": "Group by Compose", "count": "{{visible}} of {{total}} containers",
+    "noMatch": "No containers match the current search or filter.",
+    "selectedCount": "{{count}} selected", "clearSelection": "Clear selection", "selectAll": "Select all",
+    "details": "Details", "pause": "Pause", "ungrouped": "Ungrouped", "groupCount": "{{count}} containers",
+    "networkIo": "Network", "blockIo": "Disk I/O", "pids": "PIDs",
+    "sortAscending": "Sorted ascending; click to reverse", "sortDescending": "Sorted descending; click to reverse",
+    "sortColumn": "Click to sort by this column", "batchConfirmTitle": "Batch {{action}} {{count}} containers?",
+    "batchConfirmMessage": "This will run {{action}} on {{count}} selected containers in order.",
+    "batchConfirm": "Confirm", "batchSuccess": "Batch complete: {{succeeded}} succeeded.",
+    "batchDone": "Batch complete: {{succeeded}} succeeded, {{failed}} failed.",
+    "batchMessage": "Action: {{action}}",
+    "columns": {
+      "name": "Name", "image": "Image", "state": "State", "health": "Health", "cpu": "CPU", "memory": "Memory",
+      "networkIo": "Network I/O", "blockIo": "Disk I/O", "pids": "PIDs", "ports": "Ports", "actions": "Actions"
+    }
+  },
+  "relations": {
+    "inUse": "In use ({{count}})", "unused": "Unused", "usage": "Usage", "usedBy": "Used by",
+    "volumeUsedBy": "Volume used by", "noConsumers": "No container uses this volume.",
+    "expand": "Show related containers", "collapse": "Hide related containers",
+    "subnet": "Subnet", "members": "{{count}} containers"
+  },
+  "diskCleanup": {
+    "cards": {
+      "danglingImages": "Dangling images", "danglingImagesHint": "Only untagged layers not referenced by any tag.",
+      "stoppedContainers": "Stopped containers", "stoppedContainersHint": "Data outside volumes will be permanently lost.",
+      "unusedNetworks": "Unused networks", "unusedNetworksHint": "Built-in networks are kept.",
+      "buildCache": "Build cache", "buildCacheHint": "The next build will rebuild these layers.",
+      "unusedImages": "All unused images", "unusedImagesHint": "Also removes tagged images.",
+      "unusedVolumes": "Unused volumes", "unusedVolumesHint": "Named volumes may also be removed."
+    },
+    "prune": "Prune", "confirmTitle": "Prune {{target}}?", "confirmMessage": "This removes {{target}} from the engine. It cannot be undone.",
+    "phrase": "Confirmation phrase", "phraseValue": "I agree", "phrasePlaceholder": "Type \"{{phrase}}\" to confirm",
+    "phraseMismatch": "Type the phrase exactly to enable cleanup.", "confirm": "Prune now", "doneTitle": "Cleanup complete"
+  },
   "engineConfig": {
     "title": "daemon.json",
     "saved": "Saved",

@@ -8,10 +8,12 @@ import type {
   ContainerActionName,
   ContainerCreateSpec,
   ContainerUpdateSpec,
+  DockerContainerDetail,
   DockerDiskUsage,
   DockerError,
   DockerErrorKind,
   DockerLogs,
+  DockerPruneTarget,
   DockerSnapshot,
   DockerSnapshotScope,
   EnvSpec,
@@ -119,6 +121,9 @@ export const dockerService = {
 
   containerLogs: (distro: string, id: string, tail?: number) =>
     call<DockerLogs>("docker_container_logs", { distro, id, tail }),
+
+  containerDetails: (distro: string, id: string) =>
+    call<DockerContainerDetail>("docker_container_details", { distro, id }),
 
   /** Create a container; resolves to the new container id. */
   createContainer: (distro: string, spec: ContainerCreateSpec) =>
@@ -269,6 +274,22 @@ export const dockerService = {
       distro,
       all,
       volumes,
+      session,
+      onEvent: channel,
+    });
+  },
+
+  startPruneTarget: async (
+    distro: string,
+    target: DockerPruneTarget,
+    session: number,
+    onEvent: (event: TaskEvent) => void,
+  ) => {
+    const channel = new Channel<TaskEvent>();
+    channel.onmessage = onEvent;
+    await call<void>("docker_prune_target_start", {
+      distro,
+      target,
       session,
       onEvent: channel,
     });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { dockerService } from "../services/dockerService";
 import { useDockerStore } from "../store/dockerStore";
@@ -17,6 +17,7 @@ vi.mock("../services/dockerService", () => ({
     registryLogin: vi.fn(),
     systemDf: vi.fn(),
     pruneSystem: vi.fn(),
+    startPruneTarget: vi.fn(),
   },
   normalizeDockerError: (error: unknown) => error,
 }));
@@ -416,7 +417,94 @@ describe("DockerEnginePanel disk usage", () => {
     });
 
     const card = screen.getByTestId("docker-disk-usage");
-    expect(within(card).getByText("Build cache")).toBeInTheDocument();
+    expect(within(card).getAllByText("Build cache").length).toBeGreaterThan(0);
+  });
+});
+
+describe("DockerEnginePanel typed disk cleanup", () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    useDockerEngineDraftStore.getState().clear();
+    vi.mocked(dockerService.engineConfigGet).mockReset();
+    vi.mocked(dockerService.engineConfigGet).mockResolvedValue("{}\n");
+    vi.mocked(dockerService.systemDf).mockReset();
+    vi.mocked(dockerService.systemDf).mockResolvedValue({
+      entries: [
+        { kind: "containers", total: 2, active: 1, size: 100, reclaimable: 50 },
+        { kind: "images", total: 1, active: 1, size: 100, reclaimable: 0 },
+        { kind: "volumes", total: 0, active: 0, size: 0, reclaimable: 0 },
+        { kind: "buildCache", total: 0, active: 0, size: 0, reclaimable: 0 },
+      ],
+      totalSize: 200,
+      totalReclaimable: 50,
+    });
+    vi.mocked(dockerService.startPruneTarget).mockReset();
+    useDockerStore.setState({
+      distro: "Ubuntu",
+      engine: { distro: "Ubuntu", available: true, serverVersion: "29.0", error: null },
+      images: [],
+      networks: [],
+      volumes: [],
+    });
+    useSettingsStore.setState({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        pollingEnabled: false,
+        pollingIntervals: { ...DEFAULT_POLLING_INTERVALS },
+      },
+    });
+  });
+
+  afterEach(() => {
+    useDockerStore.setState({ engine: null });
+  });
+
+  it("requires the exact typed phrase before pruning a category", async () => {
+    vi.mocked(dockerService.startPruneTarget).mockImplementation(
+      async (_distro, _target, _session, onEvent) => {
+        onEvent({ type: "done" });
+      },
+    );
+    render(
+      <DockerEnginePanel
+        distro="Ubuntu"
+        containers={[
+          {
+            id: "c1",
+            name: "old",
+            image: "alpine",
+            state: "exited",
+            running: false,
+            health: null,
+            composeProject: null,
+            composeService: null,
+            ports: [],
+          },
+        ]}
+        busy={false}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("docker-disk-prune-stoppedContainers"));
+    expect(await screen.findByTestId("docker-disk-prune-dialog")).toBeInTheDocument();
+    const confirm = screen.getByTestId("docker-disk-prune-confirm");
+    expect(confirm).toBeDisabled();
+
+    const phrase = screen.getByTestId("docker-disk-prune-phrase");
+    fireEvent.change(phrase, { target: { value: "wrong" } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(phrase, { target: { value: "I agree" } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(dockerService.startPruneTarget).toHaveBeenCalledWith(
+        "Ubuntu",
+        "stoppedContainers",
+        expect.any(Number),
+        expect.any(Function),
+      ),
+    );
   });
 });
 

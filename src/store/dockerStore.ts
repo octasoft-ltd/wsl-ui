@@ -94,6 +94,11 @@ export interface DockerStore {
   ) => Promise<boolean>;
   composeSave: (distro: string, project: string, content: string, legacy: boolean) => Promise<boolean>;
   composeDelete: (distro: string, project: string) => Promise<boolean>;
+  containerBatchAction: (
+    distro: string,
+    ids: string[],
+    action: ContainerActionName,
+  ) => Promise<{ succeeded: number; failed: number } | null>;
   removeImage: (distro: string, id: string, force?: boolean) => Promise<boolean>;
   pruneImages: (distro: string) => Promise<boolean>;
   removeVolume: (distro: string, name: string) => Promise<boolean>;
@@ -248,7 +253,11 @@ export const useDockerStore = create<DockerStore>((set, get) => {
           // keeps its last authoritative value (the backend returns [] for
           // sections it deliberately skipped).
           containers:
-            scope === "all" || scope === "containers" || scope === "networks"
+            scope === "all" ||
+            scope === "containers" ||
+            scope === "networks" ||
+            scope === "images" ||
+            scope === "volumes"
               ? snapshot.containers
               : state.containers,
           images: scope === "all" || scope === "images" ? snapshot.images : state.images,
@@ -340,6 +349,37 @@ export const useDockerStore = create<DockerStore>((set, get) => {
       perform(`compose:delete:${project}`, distro, (target) =>
         dockerService.composeDelete(target, project),
       ),
+
+    containerBatchAction: async (distro, ids, action) => {
+      if (!distro || get().distro !== distro || get().pendingAction || ids.length === 0) {
+        return null;
+      }
+      const owner = ++actionOwnerSeq;
+      set({
+        pendingAction: `container:batch:${action}`,
+        pendingOwner: owner,
+        error: null,
+        errorOrigin: null,
+      });
+      let succeeded = 0;
+      let failed = 0;
+      try {
+        // The backend has one task/action slot per distribution, so run the
+        // targets one at a time and keep going after an individual failure.
+        for (const id of ids) {
+          try {
+            await dockerService.containerAction(distro, id, action);
+            succeeded += 1;
+          } catch {
+            failed += 1;
+          }
+        }
+        if (get().distro === distro) await get().refresh();
+      } finally {
+        settleAction(owner);
+      }
+      return { succeeded, failed };
+    },
 
     removeImage: (distro, id, force = false) =>
       perform(`image:remove:${id}`, distro, (target) => dockerService.removeImage(target, id, force)),

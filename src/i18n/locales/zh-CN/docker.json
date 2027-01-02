@@ -309,6 +309,61 @@
     },
     "serviceNameTaken": "文件中已有同名服务。"
   },
+  "containerDetails": {
+    "title": "容器详情 — {{name}}",
+    "loading": "正在读取容器详情",
+    "tabs": { "overview": "概览", "processes": "进程", "networks": "网络", "environment": "环境变量" },
+    "fields": {
+      "created": "创建时间", "imageId": "镜像 ID", "command": "启动命令", "restartPolicy": "重启策略",
+      "state": "状态", "health": "健康", "ports": "端口", "mounts": "挂载", "networks": "网络",
+      "usage": "资源使用率", "cpu": "CPU", "memory": "内存", "networkIo": "网络 I/O",
+      "blockIo": "磁盘 I/O", "pids": "进程数", "noMounts": "没有挂载", "readOnly": "只读"
+    },
+    "processes": {
+      "empty": "没有活动进程。", "notRunning": "容器未运行。", "pid": "PID", "user": "用户",
+      "cpu": "CPU %", "memory": "内存 %", "elapsed": "运行时长", "command": "命令"
+    },
+    "networks": {
+      "empty": "尚未连接任何网络。", "name": "网络", "ipv4": "IPv4", "ipv6": "IPv6",
+      "gateway": "网关", "mac": "MAC", "aliases": "别名"
+    },
+    "environment": { "empty": "没有配置环境变量。", "key": "变量", "value": "变量值" }
+  },
+  "containerList": {
+    "viewCards": "卡片", "viewList": "列表", "searchPlaceholder": "按名称、镜像、ID 或 Compose 项目搜索容器",
+    "filterAll": "全部", "filterRunning": "运行中", "filterStopped": "已停止", "groupByCompose": "按 Compose 分组",
+    "count": "{{visible}} / {{total}} 个容器", "noMatch": "没有符合当前搜索或筛选条件的容器。",
+    "selectedCount": "已选 {{count}} 项", "clearSelection": "取消选择", "selectAll": "全选",
+    "details": "详情", "pause": "暂停", "ungrouped": "未分组", "groupCount": "{{count}} 个容器",
+    "networkIo": "网络", "blockIo": "磁盘 I/O", "pids": "PIDs",
+    "sortAscending": "当前升序排列；点击切换为降序", "sortDescending": "当前降序排列；点击切换为升序",
+    "sortColumn": "点击按此列排序", "batchConfirmTitle": "批量{{action}} {{count}} 个容器？",
+    "batchConfirmMessage": "将对选中的 {{count}} 个容器依次执行：{{action}}。", "batchConfirm": "执行",
+    "batchSuccess": "批量完成：成功 {{succeeded}} 项。",
+    "batchDone": "批量完成：成功 {{succeeded}} 项，失败 {{failed}} 项。", "batchMessage": "操作：{{action}}",
+    "columns": {
+      "name": "名称", "image": "镜像", "state": "状态", "health": "健康", "cpu": "CPU", "memory": "内存",
+      "networkIo": "网络 I/O", "blockIo": "磁盘 I/O", "pids": "PIDs", "ports": "端口", "actions": "操作"
+    }
+  },
+  "relations": {
+    "inUse": "使用中（{{count}}）", "unused": "未使用", "usage": "使用情况", "usedBy": "使用它的容器",
+    "volumeUsedBy": "使用此卷的容器", "noConsumers": "没有容器使用此卷。", "expand": "展开关联容器",
+    "collapse": "折叠关联容器", "subnet": "网段", "members": "{{count}} 个容器"
+  },
+  "diskCleanup": {
+    "cards": {
+      "danglingImages": "悬空镜像", "danglingImagesHint": "仅清理没有被任何标签引用的层。",
+      "stoppedContainers": "已停止容器", "stoppedContainersHint": "卷以外的数据将永久丢失。",
+      "unusedNetworks": "未用网络", "unusedNetworksHint": "保留内置网络。",
+      "buildCache": "构建缓存", "buildCacheHint": "下次构建时 Docker 将重新构建这些层。",
+      "unusedImages": "全部未用镜像", "unusedImagesHint": "也会删除带标签的镜像。",
+      "unusedVolumes": "未使用的卷", "unusedVolumesHint": "也可能删除具名卷。"
+    },
+    "prune": "清理", "confirmTitle": "清理{{target}}？", "confirmMessage": "将从引擎中移除{{target}}，此操作无法撤销。",
+    "phrase": "确认短语", "phraseValue": "我同意", "phrasePlaceholder": "输入“{{phrase}}”以确认",
+    "phraseMismatch": "请准确输入确认短语后再执行清理。", "confirm": "立即清理", "doneTitle": "清理完成"
+  },
   "engineConfig": {
     "title": "daemon.json",
     "saved": "已保存",
