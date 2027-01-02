@@ -60,6 +60,55 @@ describe("Distribution List", () => {
       });
     }
 
+    it("@smoke shows a 64-character name without pushing the second row under the footer", async () => {
+      const name = "DebianBookwormDevelopmentEnvironmentForProductionDataEngineering";
+      const previous = await browser.execute(async (name) => {
+        // @ts-expect-error - Tauri global API is enabled in the desktop test app.
+        if (!await window.__TAURI__.core.invoke("is_mock_mode_cmd")) throw new Error("Mock WSL required");
+        // @ts-expect-error - The desktop app exposes the store for E2E tests.
+        const store = window.__distroStore.getState();
+        const debian = store.distributions.find((d: { name: string }) => d.name === "Debian");
+        return store.renameDistro(debian.id, name, false, false);
+      }, name);
+      expect(previous).toBe("Debian");
+
+      const card = $(selectors.distroCardByName(name));
+      const title = card.$("h3 button");
+      await title.waitForDisplayed();
+      await card.waitForStable();
+      const toggle = card.$('[role="switch"]');
+      const enabled = await toggle.getAttribute("aria-checked");
+      if (enabled === null) throw new Error("Keep running switch is missing aria-checked");
+      const layout = await title.execute(element => {
+        const card = element.closest('[data-testid^="distro-card-"]')!;
+        const widget = card.querySelector('[data-testid="keep-alive-control"]')!;
+        const footer = document.querySelector("footer")!;
+        const six = Array.from(document.querySelectorAll('[data-testid^="distro-card-"]')).slice(0, 6);
+        return {
+          clipped: element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow === "ellipsis",
+          separate: element.getBoundingClientRect().right <= widget.getBoundingClientRect().left,
+          stacked: widget.firstElementChild!.getBoundingClientRect().bottom <=
+            widget.querySelector('[role="switch"]')!.getBoundingClientRect().top,
+          bottom: Math.max(...six.map(c => c.getBoundingClientRect().bottom)),
+          footer: footer.getBoundingClientRect().top,
+        };
+      });
+      expect(layout.clipped).toBe(true);
+      expect(layout.separate).toBe(true);
+      expect(layout.stacked).toBe(true);
+      expect(layout.bottom).toBeLessThanOrEqual(layout.footer);
+
+      const height = await card.getSize("height");
+      await title.execute(element => element.focus());
+      const tip = card.$('[role="tooltip"]:not([hidden])');
+      await expect(tip).toHaveText(name);
+      await expect(tip).toBeDisplayedInViewport();
+      expect(await card.getSize("height")).toBe(height);
+      await browser.keys("Escape");
+      await expect(tip).not.toExist();
+      await expect(toggle).toHaveAttribute("aria-checked", enabled);
+    });
+
     it("@smoke shows Keep running help without moving the card or toggling the switch", async () => {
       const card = $(selectors.distroCardByName("Debian"));
       const help = card.$('[data-testid="keep-alive-help"]');

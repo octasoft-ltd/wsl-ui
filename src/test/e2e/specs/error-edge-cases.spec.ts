@@ -490,17 +490,6 @@ describe("Error Scenarios & Edge Cases", () => {
       const cancelButton = await $(errorSelectors.cloneCancelButton);
       await expect(cancelButton).toBeClickable();
     });
-
-    it("should display long distribution names without breaking layout", async () => {
-      // Check that existing distro cards with longer names display properly
-      const card = await $(selectors.distroCardByName("Ubuntu-22.04"));
-      await expect(card).toBeDisplayed();
-
-      // Card should have reasonable dimensions (not infinite width)
-      const size = await card.getSize();
-      expect(size.width).toBeLessThan(1000); // Reasonable max width
-      expect(size.height).toBeGreaterThan(0);
-    });
   });
 
   describe("Special Characters in Names", () => {
