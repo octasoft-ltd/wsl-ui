@@ -7,7 +7,7 @@ import video from "wdio-video-reporter";
 import { Key, SevereServiceError } from "webdriverio";
 import { assertDriverPortFree, getWebViewRuntimeVersion } from "./scripts/webview-runtime";
 import { createDesktopProfile } from "./scripts/desktop-profile";
-import { switchToMainWindow, waitForAppReady } from "./src/test/e2e/utils";
+import { waitForDesktopLaunch } from "./src/test/e2e/utils";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -505,9 +505,7 @@ export const config: WebdriverIO.Config = {
       }
     }, { attachToElement: true });
 
-    // A WebDriver session may start before the main document or stores exist.
-    await switchToMainWindow();
-    await waitForAppReady();
+    await waitForDesktopLaunch();
   },
 
   /**
