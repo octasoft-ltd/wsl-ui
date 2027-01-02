@@ -83,7 +83,7 @@ function KeepAliveHelp({ id }: { id: string }) {
         id={id}
         role="tooltip"
         hidden={!visible}
-        className={`absolute ${above ? "bottom-full" : "top-full"} end-0 z-10 w-full rounded-lg border border-theme-accent-primary/40 bg-theme-bg-secondary px-3 py-2.5 text-start text-sm leading-snug text-theme-text-primary shadow-xl shadow-black/40`}
+        className={`absolute ${above ? "bottom-full" : "top-full"} end-0 z-10 w-full rounded-lg border border-theme-accent-primary/40 bg-theme-bg-secondary px-3 py-2 text-start text-sm leading-snug text-theme-text-primary shadow-xl shadow-black/40`}
       >
         {t("card.keepAliveTooltip")}
       </div>
@@ -151,7 +151,7 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
     <>
       <div
         data-testid={`distro-card-${distro.name}`}
-        className={`module-card flex min-w-0 flex-col p-4 animate-fade-slide-in ${staggerClass} ${isCompacting ? 'opacity-75' : ''}`}
+        className={`module-card @container flex min-w-0 flex-col p-4 animate-fade-slide-in ${staggerClass} ${isCompacting ? 'opacity-75' : ''}`}
       >
         {/* Badges row: WSL (left) + Primary + State (right) */}
         <div className="flex items-center justify-between mb-3">
@@ -211,8 +211,8 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
         </div>
 
         {/* Keep the preference beside the name when there's room. */}
-        <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2 mb-4">
-          <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-3">
+        <div className="relative flex flex-wrap items-center gap-2 @xs:gap-x-3 mb-4">
+          <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2 @xs:gap-3">
             {/* Status indicator with pulsing ring */}
             <div className={`status-indicator ${isRunning ? 'running' : ''}`}>
               <div
@@ -237,8 +237,8 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
             </div>
           </div>
 
-          <div className="ms-auto flex max-w-full items-center gap-1 self-stretch">
-            <span className="max-w-24 text-end text-xs font-medium text-theme-text-secondary wrap-anywhere">
+          <div className="ms-auto flex max-w-full items-center gap-0.5 @xs:gap-1 self-stretch">
+            <span className="min-w-min max-w-11 @xs:max-w-24 text-end text-xs font-medium text-theme-text-secondary">
               {t('card.keepAlive')}
             </span>
             <KeepAliveHelp id={helpId} />
@@ -293,12 +293,12 @@ function DistroCardComponent({ distro, index = 0 }: DistroCardProps) {
         </div>
 
         {/* Action buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 @xs:gap-2">
           <button
             onClick={handleToggle}
             disabled={isDisabled}
             data-testid={isRunning ? "stop-button" : "start-button"}
-            className={`btn-cyber flex-1 px-4 py-2.5 text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`btn-cyber flex-1 px-2 @xs:px-4 py-2.5 text-sm font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
               isRunning
                 ? "bg-[rgba(var(--status-warning-rgb),0.1)] text-theme-status-warning border border-[rgba(var(--status-warning-rgb),0.3)] hover:bg-[rgba(var(--status-warning-rgb),0.2)] hover:shadow-lg hover:shadow-[rgba(var(--status-warning-rgb),0.1)]"
                 : "bg-[rgba(var(--status-running-rgb),0.1)] text-theme-status-running border border-[rgba(var(--status-running-rgb),0.3)] hover:bg-[rgba(var(--status-running-rgb),0.2)] hover:shadow-lg hover:shadow-[rgba(var(--status-running-rgb),0.1)]"
